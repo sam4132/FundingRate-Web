@@ -52,7 +52,10 @@ python core/app.py
 ```text
 http://localhost:5000
 ```
-
+或是造訪託管於Render的網站
+```text
+https://flask-b3p2.onrender.com/
+```
 ### 4. 啟動背景 Worker
 
 如果你需要定時抓取並上傳資料，可額外啟動 worker：
