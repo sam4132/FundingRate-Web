@@ -52,7 +52,7 @@ python core/app.py
 ```text
 http://localhost:5000
 ```
-或是造訪託管於Render的網站(為節省資源已關閉大部分交易所的資費獲取)
+或是造訪託管於Render的網站(為節省資源已關閉多家交易所的資費獲取)
 ```text
 https://flask-b3p2.onrender.com/
 ```
