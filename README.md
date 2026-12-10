@@ -1,13 +1,14 @@
 # Funding Rate AI Assistant
 
-以跨交易所加密貨幣資金費率聚合網站為基礎，加入 Gemini AI 助理。使用者可以用自然語言查詢指定幣種、比較交易所費率、掃描全市場資料，或檢索資金費率套利知識。
+這是一個跨交易所加密貨幣資金費率聚合網站，並在原有網站上整合 Gemini AI 助理。Python Fetcher 從 Binance、Bybit、OKX、Bitget、Gate、KuCoin、MEXC 等交易所取得永續合約資金費率，將不同 API 格式統一整理後傳送至 Flask。網站提供費率搜尋、篩選、排序與資料視覺化；AI 助理則讓使用者以自然語言查詢指定幣種、比較交易所費率、掃描全市場或檢索套利知識。
 
 此專案是面試展示用的 AI 分析 MVP，不會自動下單，也不保證套利獲利。
 
 ## 功能
 
-- 聚合多家交易所永續合約資金費率，統一資料格式並提供網頁查詢、搜尋、篩選及排序。
-- 使用 SQLite 儲存最新幣種資料快照，手機端維持原有定期抓取與 HTTP POST 上傳流程。
+- **跨交易所資料聚合：**透過 Python Fetcher 呼叫多家交易所 API，整理費率及結算時間等欄位，並依幣種合併資料。
+- **Web 資費監控：**使用 Flask 提供資料 API，前端呈現各幣種的跨交易所費率與結算時間，支援搜尋、正／負費率篩選、套利篩選及依交易所費率排序。
+- **資料接收與儲存：**手機端維持原有定期抓取與 HTTP POST 上傳流程；Flask 接收最新快照並使用 SQLite 儲存。
 - 使用 Google Gemini 官方 Python SDK，透過 Function Calling 讓模型選擇後端工具。
 - 自行實作有回合上限的 Agent Loop，將工具執行結果回傳 Gemini，再由模型整理回答。
 - 使用 Gemini Embedding、ChromaDB 與 Markdown 知識文件建立 RAG 搜尋流程。
@@ -17,23 +18,35 @@
 
 ```mermaid
 flowchart LR
-    Phone[手機端 Fetch] -->|POST 最新快照| Flask[Flask Backend]
-    Flask --> SQLite[(SQLite 資金費率資料庫)]
-    Browser[Web 前端] -->|聊天問題| Flask
+    Exchanges[交易所 API] --> Fetcher[Python Fetcher<br/>並行抓取與格式統一]
+    Fetcher -->|依幣種聚合後 POST| Flask[Flask Backend]
+    Flask -->|原子更新最新快照| SQLite[(SQLite 資費資料庫)]
+    Browser[Web 網站] -->|GET /api/rates| Flask
+    Flask -->|JSON 費率資料| Browser
+    Browser -->|POST /api/ai/chat| Flask
     Flask --> Agent[Gemini Agent Loop]
     Agent -->|Function Call| Tools[Python 工具]
-    Tools --> SQLite
-    Tools --> RAG[RAG 搜尋工具]
-    RAG --> Chroma[(ChromaDB)]
+    Tools -->|查詢／篩選| SQLite
+    SQLite -->|費率資料| Tools
+    Tools -->|RAG 搜尋| Chroma[(ChromaDB)]
     Docs[Markdown 知識文件] --> Embedding[Gemini Embedding]
     Embedding --> Chroma
-    Chroma --> RAG
+    Chroma -->|相關知識段落| Tools
     Tools -->|Function Result| Agent
-    Agent --> Gemini[Gemini API]
-    Gemini --> Agent
-    Agent --> Flask
+    Agent <-->|模型請求與回覆| Gemini[Gemini API]
+    Agent -->|AI 回答| Flask
     Flask --> Browser
 ```
+
+## 原有網站資料流程
+
+1. 手機端 `fetchers.py` 定期並行呼叫各交易所 API；目前抓取週期設定為 60 秒，Fetcher 失敗時該交易所回傳空結果，不會阻止其他交易所完成抓取。
+2. Python 依 `symbol` 合併資料，統一成每個幣種一筆的格式，例如 `binance_rate`、`binance_time`、`bybit_rate`、`bybit_time`。缺少該交易所資料時以空值表示。
+3. 手機端將資料快照 POST 到 Flask 的 `/api/upload_data`。Flask 支援原有 JSON 上傳及 gzip 壓縮資料，並使用 `X-Api-Key` 驗證。
+4. Flask 將每個幣種寫入 SQLite。前端透過 `/api/rates` 取得 JSON，更新費率表格、資料筆數及更新時間。
+5. 網頁提供幣種搜尋、正／負費率篩選、套利篩選、點選交易所欄位排序及手動刷新。
+
+手機端 Fetcher 負責取得交易所資料；Flask 負責接收、保存及提供資料。AI 功能直接使用 Flask 中的資料庫與知識庫，不會額外呼叫交易所 API。
 
 ## Agent 工具
 
@@ -68,18 +81,29 @@ Agent Loop 最多執行 3 回合工具呼叫，以限制單次請求的循環及
 - **Frontend：** HTML、CSS、JavaScript
 - **資料來源：** 手機端程式抓取交易所 API，並將結果上傳至 Flask
 
+### 原有網站與 AI 的分工
+
+| 元件 | 負責工作 |
+| --- | --- |
+| Python Fetcher | 並行呼叫交易所 API、整理欄位、依幣種聚合並上傳快照。 |
+| Flask | 提供網站頁面、接收手機端資料、提供費率查詢 API 與 AI 聊天 API。 |
+| SQLite | 儲存最新一批幣種費率及資料更新資訊。 |
+| JavaScript 前端 | 顯示費率表格、搜尋篩選與排序，並提供 AI 聊天介面。 |
+| Gemini Agent | 判斷要使用的工具，將工具結果整理為自然語言回答。 |
+| ChromaDB | 儲存並搜尋套利知識文件的向量索引。 |
+
 ## 專案結構
 
 ```text
 flask-phone/
-├── ai_agent.py             # Gemini Agent、工具定義與 Agent Loop
-├── flask_app.py            # Flask 頁面與 API routes
+├── fetchers.py             # 手機端／本機執行的交易所資料 Fetcher 與聚合
+├── flask_app.py            # Flask 頁面、資料 API 與 AI 聊天 API
 ├── rate_database.py        # SQLite 初始化、資料更新與查詢
+├── ai_agent.py             # Gemini Agent、工具定義與 Agent Loop
 ├── rag_store.py            # Markdown chunking、Embedding、ChromaDB 搜尋
-├── fetchers.py             # 原有手機端資料抓取程式
 ├── requirements.txt
 ├── templates/
-│   └── index.html          # 費率網站與 AI 聊天介面
+│   └── index.html          # 費率查詢網站與 AI 聊天介面
 └── knowledge_base/
     ├── 01_funding_rate_arbitrage.md
     ├── 02_perpetual_funding_rate_mechanics.md
@@ -124,7 +148,7 @@ API_SECRET=手機端上傳資料時使用的高強度隨機密鑰
 python flask_app.py
 ```
 
-開啟 `http://127.0.0.1:5000`。手機端資料上傳後，網頁費率表及 AI 查詢才會有最新資料。
+開啟 `http://127.0.0.1:5000`。若手機端 Fetcher 尚未上傳資料，網頁費率表和即時費率查詢工具會是空資料；可沿用原有手機端上傳流程提供資料。Fetcher 與 Flask 可分開執行，手機端程式中的上傳 URL 和驗證設定需指向目前 Flask 服務。
 
 ## API
 
