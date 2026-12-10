@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>全網資費監控</title>
+<style>
+  :root {
+    --bg: #0d0f14;
+    --surface: #161920;
+    --border: #252830;
+    --header-bg: #1a1d26;
+    --col-sticky: #161920;
+    --text: #e2e6ef;
+    --muted: #6b7280;
+    --accent: #3b82f6;
+    --positive: #22c55e;
+    --negative: #ef4444;
+    --header-h1: 36px;
+    --header-h2: 28px;
+    --row-h: 34px;
+    --sym-w: 50px;   /* 從 62px 縮減到 50px */
+    --cell-w: 82px;  /* 稍微縮減費率欄位，爭取更多空間 */
+  }
+
+  /* 調整幣種欄位的文字對齊與間距 */
+  .col-sym {
+    position: sticky;
+    left: 0;
+    z-index: 55;
+    background: var(--col-sticky);
+    min-width: var(--sym-w);
+    max-width: var(--sym-w);
+    text-align: left;      /* 改為左對齊 */
+    padding-left: 6px !important; /* 靠左一點點 */
+    border-right: 1px solid var(--border);
+    font-weight: 700;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 12px;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  #topbar h1 { font-size: 14px; font-weight: 700; color: var(--text); }
+  #status-dot { width: 7px; height: 7px; border-radius: 50%; background: #6b7280; flex-shrink: 0; }
+  #status-dot.live { background: var(--positive); box-shadow: 0 0 6px var(--positive); }
+  #status-dot.error { background: var(--negative); }
+
+  #filterbar {
+    display: flex; gap: 6px; align-items: center;
+    padding: 6px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #search-input {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 5px; color: var(--text);
+    padding: 4px 8px; font-size: 12px; width: 110px;
+  }
+  .filter-btn {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 5px; color: var(--muted);
+    padding: 3px 9px; font-size: 11px; cursor: pointer;
+  }
+  .filter-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  #table-wrap { flex: 1; overflow: auto; position: relative; }
+
+  table { border-collapse: separate; border-spacing: 0; min-width: max-content; }
+  th, td { border-bottom: 1px solid var(--border); white-space: nowrap; }
+
+  thead tr:first-child th {
+    position: sticky; top: 0; background: var(--header-bg); z-index: 60;
+    height: var(--header-h1); font-size: 11px;
+  }
+  thead tr:last-child th {
+    position: sticky; top: var(--header-h1); background: var(--header-bg); z-index: 60;
+    height: var(--header-h2); font-size: 10px; border-bottom: 2px solid var(--border);
+  }
+
+  .col-sym {
+    position: sticky; left: 0; z-index: 55;
+    background: var(--col-sticky); min-width: var(--sym-w); text-align: center;
+    border-right: 1px solid var(--border); font-weight: 700;
+  }
+
+  /* 優化渲染效能的關鍵 CSS */
+  tbody tr {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 34px;
+  }
+
+  td { height: var(--row-h); padding: 0 4px; text-align: right; vertical-align: middle; }
+  .time-val { font-size: 10px; color: #4b5563; text-align: center; }
+  .pos { color: var(--positive); }
+  .neg { color: var(--negative); }
+  .group-border { border-right: 1px solid var(--border); }
+
+  #spinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); z-index: 999; }
+  @media (max-width: 600px) {
+    :root {
+      --sym-w: 46px;   /* 手機上更窄 */
+      --cell-w: 78px;  /* 費率欄位也縮窄 */
+    }
+    
+    .col-sym {
+      font-size: 10px; /* 幣名稍微縮小一點點 */
+      padding-left: 4px !important;
+    }
+
+    .rate-val {
+      font-size: 11px; /* 費率數字在手機上也縮小一點點 */
+    }
+
+    .time-val {
+      font-size: 9px;  /* 時間欄位更小 */
+    }
+  }
+
+  /* AI chat */
+  #ai-chat-toggle {
+    position: fixed; right: 18px; bottom: 18px; z-index: 1000;
+    border: 1px solid #4b8cff; border-radius: 999px;
+    background: var(--accent); color: #fff; padding: 11px 16px;
+    font: 600 12px/1.2 sans-serif; cursor: pointer; box-shadow: 0 6px 24px #0008;
+  }
+  #ai-chat-panel {
+    position: fixed; right: 18px; bottom: 72px; z-index: 1000;
+    width: min(410px, calc(100vw - 24px)); height: min(620px, 72dvh);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 12px 40px #000a;
+  }
+  #ai-chat-panel[hidden] { display: none; }
+  #ai-chat-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 12px; border-bottom: 1px solid var(--border);
+  }
+  #ai-chat-head strong { font-size: 13px; }
+  #ai-chat-head small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+  .ai-chat-head-actions { display: flex; gap: 6px; }
+  .ai-chat-head-actions button, #ai-chat-send {
+    border: 1px solid var(--border); border-radius: 6px;
+    background: #202532; color: var(--text); padding: 6px 9px;
+    font: inherit; cursor: pointer;
+  }
+  #ai-chat-messages {
+    flex: 1; overflow-y: auto; padding: 12px; display: flex;
+    flex-direction: column; gap: 10px;
+  }
+  .ai-message { max-width: 92%; border-radius: 9px; padding: 9px 11px; }
+  .ai-message.user { align-self: flex-end; background: #1d3d70; }
+  .ai-message.assistant { align-self: flex-start; background: #20242e; }
+  .ai-message.error { border: 1px solid #813e45; color: #ffb4ba; }
+  .ai-message-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: 12px; }
+  .ai-message.assistant .ai-message-text { white-space: normal; }
+  .ai-message-text h1, .ai-message-text h2, .ai-message-text h3,
+  .ai-message-text h4 { margin: 10px 0 6px; line-height: 1.35; }
+  .ai-message-text h1 { font-size: 16px; }
+  .ai-message-text h2 { font-size: 14px; }
+  .ai-message-text h3, .ai-message-text h4 { font-size: 13px; }
+  .ai-message-text p { margin: 5px 0; }
+  .ai-message-text ul, .ai-message-text ol { margin: 5px 0; padding-left: 22px; }
+  .ai-message-text li { margin: 3px 0; }
+  .ai-message-text hr { border: 0; border-top: 1px solid var(--border); margin: 9px 0; }
+  .ai-message-text blockquote { margin: 6px 0; padding-left: 9px; border-left: 2px solid var(--accent); color: var(--muted); }
+  .ai-message-text pre { overflow-x: auto; padding: 8px; border-radius: 6px; background: #12151b; }
+  .ai-message-text code { padding: 1px 4px; border-radius: 4px; background: #12151b; font-family: ui-monospace, monospace; }
+  .ai-message-text pre code { padding: 0; }
+  .ai-tool-list { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .ai-tool { border: 1px solid #344057; border-radius: 999px; padding: 2px 6px; color: #aebbd0; font-size: 10px; }
+  #ai-chat-form { display: flex; gap: 7px; padding: 10px; border-top: 1px solid var(--border); }
+  #ai-chat-input {
+    flex: 1; min-width: 0; resize: none; height: 42px; max-height: 100px;
+    border: 1px solid var(--border); border-radius: 7px; outline: none;
+    background: var(--bg); color: var(--text); padding: 9px; font: inherit;
+  }
+  #ai-chat-input:focus { border-color: var(--accent); }
+  #ai-chat-send { align-self: flex-end; height: 36px; background: var(--accent); border-color: var(--accent); }
+  #ai-chat-send:disabled { opacity: .5; cursor: wait; }
+  @media (max-width: 520px) {
+    #ai-chat-toggle { right: 12px; bottom: 12px; }
+    #ai-chat-panel { right: 8px; bottom: 66px; width: calc(100vw - 16px); height: min(72dvh, 600px); }
+  }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div style="display:flex; align-items:center; gap:10px;">
+    <div id="status-dot"></div>
+    <h1>全網資費監控</h1>
+  </div>
+  <div style="display:flex; align-items:center; gap:8px;">
+    <span id="count-badge" style="font-size:11px; color:#6b7280;">— 幣種</span>
+    <span id="update-time" style="font-size:11px; color:#6b7280;">--:--:--</span>
+  </div>
+</div>
+
+<div id="filterbar">
+  <!-- 注意這裡移除了 oninput -->
+  <input id="search-input" type="text" placeholder="搜幣種…">
+  <button class="filter-btn active" onclick="setFilter('all',this)">全部</button>
+  <button class="filter-btn" onclick="setFilter('pos',this)">正資費</button>
+  <button class="filter-btn" onclick="setFilter('neg',this)">負資費</button>
+  <button class="filter-btn" onclick="setFilter('arb',this)">套利機會</button>
+  <button id="refresh-btn" onclick="fetchData()" style="margin-left:auto; background:var(--accent); color:white; border:none; border-radius:5px; padding:4px 12px; cursor:pointer;">刷新</button>
+</div>
+
+<div id="table-wrap">
+  <div id="spinner">載入中...</div>
+  <table id="rates-table" style="display:none;">
+    <thead>
+      <tr id="header-row-1"><th class="col-sym" rowspan="2">幣種</th></tr>
+      <tr id="header-row-2"></tr>
+    </thead>
+    <tbody id="table-body"></tbody>
+  </table>
+</div>
+
+<button id="ai-chat-toggle" type="button" aria-expanded="false" aria-controls="ai-chat-panel">✦ AI 助理</button>
+<section id="ai-chat-panel" aria-label="AI 資金費率助理" hidden>
+  <div id="ai-chat-head">
+    <div><strong>資金費率 AI 助理</strong><small>回答使用後端目前持有的費率資料</small></div>
+    <div class="ai-chat-head-actions">
+      <button id="ai-chat-clear" type="button" title="清除對話紀錄">清除</button>
+      <button id="ai-chat-close" type="button" aria-label="關閉聊天">✕</button>
+    </div>
+  </div>
+  <div id="ai-chat-messages" aria-live="polite"></div>
+  <form id="ai-chat-form">
+    <textarea id="ai-chat-input" maxlength="4000" placeholder="例如：比較目前 BTC 的交易所資金費率" required></textarea>
+    <button id="ai-chat-send" type="submit">送出</button>
+  </form>
+</section>
+
+<script>
+const EXCHANGES = {{ exchanges | tojson }};
+let globalData   = [];
+let currentSort  = { ex: EXCHANGES[0], dir: 1 };
+let filterMode   = 'all';
+
+// ─── 初始化表頭 ───
+function buildHeaders() {
+  const row1 = document.getElementById('header-row-1');
+  const row2 = document.getElementById('header-row-2');
+  EXCHANGES.forEach((ex, i) => {
+    const isLast = i === EXCHANGES.length - 1;
+    const th1 = document.createElement('th');
+    th1.colSpan = 2; th1.className = 'ex-header' + (isLast ? '' : ' group-border');
+    th1.innerHTML = `${ex.toUpperCase()} <span id="arr-${ex}">▼</span>`;
+    th1.onclick = () => handleSort(ex);
+    row1.appendChild(th1);
+
+    const th2a = document.createElement('th'); th2a.className = 'sub-header'; th2a.textContent = '費率';
+    const th2b = document.createElement('th'); th2b.className = 'sub-header time-col' + (isLast ? '' : ' group-border'); th2b.textContent = '結算';
+    row2.appendChild(th2a); row2.appendChild(th2b);
+  });
+}
+
+// ─── 排序 ───
+function handleSort(ex) {
+  if (currentSort.ex === ex) currentSort.dir *= -1;
+  else currentSort = { ex, dir: 1 };
+  document.querySelectorAll('[id^="arr-"]').forEach(el => el.textContent = '▼');
+  document.getElementById(`arr-${ex}`).textContent = currentSort.dir === 1 ? '▲' : '▼';
+  applyFilter();
+}
+
+// ─── 搜尋防抖 (Debounce) ───
+let debounceTimer;
+document.getElementById('search-input').addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(applyFilter, 300);
+});
+
+function setFilter(mode, btn) {
+  filterMode = mode;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilter();
+}
+
+// ─── 篩選與排序邏輯 ───
+function applyFilter() {
+  const searchQuery = document.getElementById('search-input').value.trim().toUpperCase();
+  const key = `${currentSort.ex}_rate`;
+
+  let result = globalData.filter(row => {
+    // 1. 搜尋篩選
+    if (searchQuery && !row.symbol.includes(searchQuery)) return false;
+    
+    // 2. 模式篩選
+    if (filterMode === 'pos') return row[key] > 0;
+    if (filterMode === 'neg') return row[key] < 0;
+    
+    // --- 關鍵修改：以幣安為基準的套利邏輯 ---
+    if (filterMode === 'arb') {
+      const binanceRate = row['binance_rate'];
+      
+      // 如果該幣種在幣安沒有資費資料，直接跳過
+      if (binanceRate === null) return false;
+
+      // 檢查幣安與「任何一個」其他交易所是否存在 0.05% 以上的利差
+      return EXCHANGES.some(ex => {
+        if (ex === 'binance') return false; // 跳過自己跟自己比
+        const otherRate = row[`${ex}_rate`];
+        
+        if (otherRate === null) return false;
+        
+        // 計算絕對值差距是否 >= 0.0005 (0.05%)
+        return Math.abs(binanceRate - otherRate) >= 0.01;
+      });
+    }
+    
+    return true;
+  });
+
+  // 3. 排序邏輯
+  result.sort((a, b) => {
+    const va = a[key], vb = b[key];
+    if (va === null) return 1; 
+    if (vb === null) return -1;
+    return (va - vb) * currentSort.dir;
+  });
+
+  const displayData = result.slice(0, 150); 
+  
+  // 更新徽章顯示：現在有 800 幣種，但只顯示前 150 名
+  document.getElementById('count-badge').textContent = `${result.length} 幣種 (顯示前150)`;
+
+  renderTable(displayData); 
+}
+// ─── 高效渲染 ───
+function renderTable(data) {
+  const container = document.getElementById('table-body');
+  while (container.firstChild) {
+    container.removeChild(container.firstChild);
+  }
+  const rowsHtml = [];
+  
+  // 如果資料太多，初次只顯示 150 筆，其餘延遲（或靠 content-visibility）
+  data.forEach(row => {
+    let cells = `<td class="col-sym">${row.symbol}</td>`;
+    EXCHANGES.forEach((ex, i) => {
+      const val = row[`${ex}_rate`];
+      const rateHtml = val === null ? '<span style="color:#2d3348">—</span>' : 
+        `<span class="rate-val ${val>0?'pos':val<0?'neg':''}"> ${(val*100).toFixed(4)}%</span>`;
+      const timeStr = row[`${ex}_time`] || '-';
+      const border = (i === EXCHANGES.length - 1) ? '' : 'group-border';
+      cells += `<td>${rateHtml}</td><td class="time-val ${border}">${timeStr}</td>`;
+    });
+    rowsHtml.push(`<tr>${cells}</tr>`);
+  });
+
+  requestAnimationFrame(() => {
+    container.innerHTML = rowsHtml.join('');
+    document.getElementById('rates-table').style.display = '';
+    document.getElementById('spinner').style.display = 'none';
+  });
+}
+
+function fetchData() {
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = true;
+  fetch('/api/rates')
+    .then(r => r.json())
+    .then(resp => {
+      globalData = null; 
+      globalData = resp.data || [];
+      document.getElementById('count-badge').textContent = `${globalData.length} 幣種`;
+      document.getElementById('update-time').textContent = resp.updated_at;
+      document.getElementById('status-dot').className = resp.status === 'updated' ? 'live' : 'error';
+      applyFilter();
+    })
+    .finally(() => btn.disabled = false);
+}
+
+// ─── AI 聊天：保留在目前瀏覽器，不在 Flask 全域狀態保存對話 ───────────────
+const CHAT_STORAGE_KEY = 'funding-rate-ai-chat-v1';
+const chatPanel = document.getElementById('ai-chat-panel');
+const chatMessages = document.getElementById('ai-chat-messages');
+const chatInput = document.getElementById('ai-chat-input');
+const chatForm = document.getElementById('ai-chat-form');
+const chatSend = document.getElementById('ai-chat-send');
+let chatHistory = [];
+try {
+  chatHistory = JSON.parse(localStorage.getItem(CHAT_STORAGE_KEY) || '[]');
+  if (!Array.isArray(chatHistory)) chatHistory = [];
+} catch (_) { chatHistory = []; }
+
+function saveChatHistory() {
+  try { localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatHistory.slice(-80))); }
+  catch (err) { console.warn('Unable to save chat history', err); }
+}
+
+function escapeChatHtml(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function renderInlineMarkdown(value) {
+  const code = [];
+  let html = value.replace(/`([^`]+)`/g, (_, content) => {
+    const index = code.push(`<code>${content}</code>`) - 1;
+    return `\u0000${index}\u0000`;
+  });
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<strong>$1</strong>')
+    .replace(/\*(\S(?:.*?\S)?)\*/g, '<em>$1</em>')
+    .replace(/_(\S(?:.*?\S)?)_/g, '<em>$1</em>');
+  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => code[Number(index)]);
+}
+
+function renderMarkdown(value) {
+  // Gemini output is treated as untrusted text. Escape HTML before adding only
+  // the small set of formatting tags generated below.
+  const source = escapeChatHtml(value)
+    .replace(/\\([\\`*_{}\[\]()#+.!|>~-])/g, '$1');
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const output = [];
+  let paragraph = [];
+  let listType = null;
+  let codeLines = null;
+
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      output.push(`<p>${renderInlineMarkdown(paragraph.join('<br>'))}</p>`);
+      paragraph = [];
+    }
+  };
+  const closeList = () => {
+    if (listType) { output.push(`</${listType}>`); listType = null; }
+  };
+
+  for (const line of lines) {
+    if (codeLines) {
+      if (/^\s*```/.test(line)) {
+        output.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+        codeLines = null;
+      } else codeLines.push(line);
+      continue;
+    }
+    if (/^\s*```/.test(line)) {
+      flushParagraph(); closeList(); codeLines = []; continue;
+    }
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const unordered = line.match(/^\s*[-+*]\s+(.+)$/);
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (!line.trim()) { flushParagraph(); closeList(); continue; }
+    if (heading) {
+      flushParagraph(); closeList();
+      const level = Math.min(heading[1].length, 4);
+      output.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
+    } else if (/^\s*(---+|___+|\*\*\*+)\s*$/.test(line)) {
+      flushParagraph(); closeList(); output.push('<hr>');
+    } else if (unordered || ordered) {
+      flushParagraph();
+      const nextType = unordered ? 'ul' : 'ol';
+      if (listType !== nextType) { closeList(); output.push(`<${nextType}>`); listType = nextType; }
+      output.push(`<li>${renderInlineMarkdown((unordered || ordered)[1])}</li>`);
+    } else if (/^\s*&gt;\s?/.test(line)) {
+      flushParagraph(); closeList();
+      output.push(`<blockquote>${renderInlineMarkdown(line.replace(/^\s*&gt;\s?/, ''))}</blockquote>`);
+    } else {
+      closeList(); paragraph.push(line);
+    }
+  }
+  flushParagraph(); closeList();
+  if (codeLines) output.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+  return output.join('');
+}
+
+function renderChatMessage(message) {
+  const bubble = document.createElement('div');
+  bubble.className = `ai-message ${message.role}${message.error ? ' error' : ''}`;
+  const text = document.createElement('div');
+  text.className = 'ai-message-text';
+  if (message.role === 'assistant' && !message.error) text.innerHTML = renderMarkdown(message.text);
+  else text.textContent = message.text;
+  bubble.appendChild(text);
+  if (message.tools && message.tools.length) {
+    const tools = document.createElement('div');
+    tools.className = 'ai-tool-list';
+    message.tools.forEach(call => {
+      const tag = document.createElement('span');
+      tag.className = 'ai-tool';
+      tag.textContent = `工具：${call.name}`;
+      tools.appendChild(tag);
+    });
+    bubble.appendChild(tools);
+  }
+  chatMessages.appendChild(bubble);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function redrawChat() {
+  chatMessages.replaceChildren();
+  chatHistory.forEach(renderChatMessage);
+  if (!chatHistory.length) {
+    renderChatMessage({role: 'assistant', text: '你好！可以問我目前各交易所的資金費率，例如：「比較 BTC 的資費，哪裡適合做多或做空？」'});
+  }
+}
+
+function setChatOpen(open) {
+  chatPanel.hidden = !open;
+  document.getElementById('ai-chat-toggle').setAttribute('aria-expanded', String(open));
+  if (open) chatInput.focus();
+}
+
+document.getElementById('ai-chat-toggle').addEventListener('click', () => setChatOpen(chatPanel.hidden));
+document.getElementById('ai-chat-close').addEventListener('click', () => setChatOpen(false));
+document.getElementById('ai-chat-clear').addEventListener('click', () => {
+  chatHistory = [];
+  saveChatHistory();
+  redrawChat();
+});
+
+chatForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const message = chatInput.value.trim();
+  if (!message || chatSend.disabled) return;
+  chatHistory.push({role: 'user', text: message});
+  renderChatMessage(chatHistory[chatHistory.length - 1]);
+  saveChatHistory();
+  chatInput.value = '';
+  chatSend.disabled = true;
+  chatSend.textContent = '…';
+  renderChatMessage({role: 'assistant', text: '分析中…'});
+  try {
+    const response = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message, history: chatHistory.slice(0, -1).slice(-8)})
+    });
+    const result = await response.json();
+    chatMessages.lastElementChild?.remove();
+    if (!response.ok) throw new Error(result.error || `請求失敗 (${response.status})`);
+    const reply = {role: 'assistant', text: result.answer || '模型沒有回傳文字。', tools: result.tool_calls || []};
+    chatHistory.push(reply);
+    renderChatMessage(reply);
+    saveChatHistory();
+  } catch (err) {
+    chatMessages.lastElementChild?.remove();
+    const error = {role: 'assistant', text: err.message || '連線失敗，請稍後再試。', error: true};
+    chatHistory.push(error);
+    renderChatMessage(error);
+    saveChatHistory();
+  } finally {
+    chatSend.disabled = false;
+    chatSend.textContent = '送出';
+    chatInput.focus();
+  }
+});
+
+chatInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    chatForm.requestSubmit();
+  }
+});
+redrawChat();
+
+buildHeaders();
+fetchData();
+setInterval(fetchData, 60000);
+</script>
+</body>
+</html>

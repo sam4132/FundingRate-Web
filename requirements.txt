@@ -1,3 +1,5 @@
 ccxt
 gunicorn
 flask
+google-genai==3.9.0
+chromadb==1.5.9
