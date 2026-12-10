@@ -6,9 +6,9 @@
 
 ## 功能
 
-- **跨交易所資料聚合：**透過 Python Fetcher 呼叫多家交易所 API，整理費率及結算時間等欄位，並依幣種合併資料。
-- **Web 資費監控：**使用 Flask 提供資料 API，前端呈現各幣種的跨交易所費率與結算時間，支援搜尋、正／負費率篩選、套利篩選及依交易所費率排序。
-- **資料接收與儲存：**手機端維持原有定期抓取與 HTTP POST 上傳流程；Flask 接收最新快照並使用 SQLite 儲存。
+- 跨交易所資料聚合：透過 Python Fetcher 呼叫多家交易所 API，整理費率及結算時間等欄位，並依幣種合併資料。
+- Web 資費監控：使用 Flask 提供資料 API，前端呈現各幣種的跨交易所費率與結算時間，支援搜尋、正／負費率篩選、套利篩選及依交易所費率排序。
+- 資料接收與儲存：手機端維持原有定期抓取與 HTTP POST 上傳流程；Flask 接收最新快照並使用 SQLite 儲存。
 - 使用 Google Gemini 官方 Python SDK，透過 Function Calling 讓模型選擇後端工具。
 - 自行實作有回合上限的 Agent Loop，將工具執行結果回傳 Gemini，再由模型整理回答。
 - 使用 Gemini Embedding、ChromaDB 與 Markdown 知識文件建立 RAG 搜尋流程。
