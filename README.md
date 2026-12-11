@@ -200,12 +200,6 @@ Render 免費 Web Service 使用暫存檔案系統，SQLite 與 ChromaDB 本機�
 - 手機端上傳使用 `X-Api-Key` 驗證。請確保手機端與 Render 環境變數設定一致。
 - Gemini API Key 僅由 Flask Backend 使用，前端不會直接呼叫 Gemini API。
 
-## 限制
-
-- 本專案是資金費率資訊與知識檢索助理，不會自動交易或下單。
-- 費率會隨時間改變；查詢結果以最近一次手機端成功上傳的資料為準。
-- 費率價差不等於套利淨利。完整淨利仍需納入結算時點、部位名目價值、交易費、滑價、資金費變動及交易所規則。
-- Gemini 免費額度、模型可用性與速率限制依 Google AI Studio 專案及當前政策為準。
 
 ## Disclaimer
 
