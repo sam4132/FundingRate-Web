@@ -112,22 +112,9 @@ cd ~/flask-phone
 
 ## 6. 設定手機上傳網址與密鑰
 
-目前 `worker.py` 與 `fetchers.py` 寫有不同的 Render 網址，而且 `API_SECRET` 寫在程式裡。只用 `worker.py` 作為執行入口；它會匯入 `fetchers.py` 中的交易所抓取器。
+只用 `worker.py` 作為執行入口；它會匯入 `fetchers.py` 中的交易所抓取器。請將目前專案最新版的 `worker.py` 複製到手機並覆蓋舊檔：最新版會從環境變數讀取上傳網址與密鑰，也相容舊版只提供 `ALL_FETCHERS` 的 `fetchers.py`。不要單獨啟動 `fetchers.py` 的主迴圈，以免重複抓取上傳。
 
-用 nano 編輯 worker：
-
-```sh
-nano worker.py
-```
-
-在 imports 加上 `import os`，把設定區改為：
-
-```python
-RENDER_UPLOAD_URL = os.environ["RENDER_UPLOAD_URL"]
-API_SECRET = os.environ["API_SECRET"]
-```
-
-存檔：按 `Ctrl+O`、Enter，再按 `Ctrl+X`。`RENDER_UPLOAD_URL` 是 Render 服務網址加上 `/api/upload_data`，例如 `https://你的服務名稱.onrender.com/api/upload_data`。程式中不要留真的密鑰。
+`RENDER_UPLOAD_URL` 是 Render 服務網址加上 `/api/upload_data`，例如 `https://你的服務名稱.onrender.com/api/upload_data`。不要把真的密鑰留在 Python 程式檔。
 
 在 Termux 設定環境變數（把值替換成自己的）：
 

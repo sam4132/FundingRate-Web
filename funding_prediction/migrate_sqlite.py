@@ -61,7 +61,11 @@ def migrate(source_path: str | Path) -> dict[str, int]:
                 while batch := result.mappings().fetchmany(500):
                     records = [dict(row) for row in batch]
                     with make_session() as session, session.begin():
-                        inserted += insert_ignore(session, model, records)
+                        # PostgreSQL supports larger multi-row statements than the
+                        # conservative default used for older local SQLite builds.
+                        inserted += insert_ignore(
+                            session, model, records, batch_size=500
+                        )
             totals[table.name] = inserted
             logger.info("%s 新增 %d 筆", table.name, inserted)
     finally:

@@ -1,4 +1,6 @@
+bitrue_key = "f84e74f9da65e6b78c73f1c36767e8fcd569db820397ba6190f064e596459703"
 
+bitrue_secret = "4159b10f20c75e03d73160353e84c74c1ecda3778c6ee50f047386578da7b20c"
 import hmac
 import hashlib
 import time
@@ -8,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ===================== 設定區 =====================
-RENDER_UPLOAD_URL = ""  # 改成你的網址
-API_SECRET        = ""        # 跟 Render 設定一樣
+RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"  # 改成你的網址
+API_SECRET        = "4132"        # 跟 Render 設定一樣
 UPDATE_INTERVAL   = 60            # 秒，每輪間隔
 MAX_WORKERS       = 6             # 同時跑幾個交易所（手機建議 4~8）
 # ==================================================

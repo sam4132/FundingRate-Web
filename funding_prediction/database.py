@@ -190,10 +190,14 @@ def make_session():
     return _session_factory()
 
 
-def insert_ignore(session, model, records: list[dict[str, Any]]) -> int:
+def insert_ignore(
+    session, model, records: list[dict[str, Any]], batch_size: int = 100
+) -> int:
     """Insert a batch while ignoring already downloaded primary keys."""
     if not records:
         return 0
+    if batch_size < 1:
+        raise ValueError("batch_size 必須至少為 1")
     dialect = session.bind.dialect.name
     if dialect == "postgresql":
         from sqlalchemy.dialects.postgresql import insert
@@ -202,9 +206,18 @@ def insert_ignore(session, model, records: list[dict[str, Any]]) -> int:
     else:
         raise RuntimeError(f"不支援的資料庫：{dialect}")
     inserted = 0
-    # Keep the bound-parameter count safe for older SQLite builds as well.
-    for offset in range(0, len(records), 100):
-        statement = insert(model).values(records[offset:offset + 100]).on_conflict_do_nothing()
+    # Keep the default parameter count safe for older SQLite builds as well.
+    primary_key = tuple(model.__table__.primary_key.columns)
+    for offset in range(0, len(records), batch_size):
+        statement = insert(model).values(
+            records[offset:offset + batch_size]
+        ).on_conflict_do_nothing()
+        if dialect == "postgresql":
+            # Neon/psycopg may report rowcount=-1 for multi-row inserts.
+            statement = statement.returning(*primary_key)
         result = session.execute(statement)
-        inserted += result.rowcount or 0
+        if dialect == "postgresql":
+            inserted += len(result.fetchall())
+        else:
+            inserted += result.rowcount or 0
     return inserted
