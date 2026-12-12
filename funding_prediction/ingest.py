@@ -448,7 +448,7 @@ def run_sync(symbols: list[str] | None = None, backfill: bool = False,
         try:
             prediction_url = ""
             if prediction_url:
-                api_secret = "4132"
+                api_secret = ""
                 response = requests.post(
                     prediction_url,
                     headers={"X-Api-Key": api_secret},
