@@ -4,10 +4,10 @@
 
 ## 功能
 
-- 跨交易所費率監控：顯示多家交易所的資金費率與結算時間，支援搜尋、排序、正負資費篩選及套利價差篩選。
-- Gemini AI 助理：透過 Function Calling 查詢費率、比較交易所及掃描市場；以 ChromaDB 搜尋套利知識文件。
-- Funding Rate 預測：使用 Binance 歷史結算、Premium Index、現貨與永續合約資料，預測下一次實際結算 Funding Rate。
-- 預測 Dashboard：顯示追蹤幣種、最新預測、模型測試集指標、歷史實際資費及預測與結算結果比較。
+- **跨交易所費率監控：**顯示多家交易所的資金費率與結算時間，支援搜尋、排序、正負資費篩選及套利價差篩選。
+- **Gemini AI 助理：**透過 Function Calling 查詢費率、比較交易所及掃描市場；以 ChromaDB 搜尋套利知識文件。
+- **Funding Rate 預測：**使用 Binance 歷史結算、Premium Index、現貨與永續合約資料，預測下一次實際結算 Funding Rate。
+- **預測 Dashboard：**顯示追蹤幣種、最新預測、模型測試集指標、歷史實際資費及預測與結算結果比較。
 
 ## 系統架構
 
@@ -179,6 +179,7 @@ FUNDING_PREDICTION_URL=選用；部署後的 /api/funding/predict 網址
 | `GEMINI_MODEL` | Gemini 文字模型。 |
 | `GEMINI_EMBEDDING_MODEL` | RAG Embedding 模型。 |
 | `RATES_DB_PATH` | 原網站 SQLite 快照資料庫路徑。 |
+| `FUNDING_CACHE_DB_PATH` | 預測頁面本地 SQLite 快取路徑；預設位於系統暫存目錄，快取可由 PostgreSQL 重建。 |
 | `CHROMA_DB_PATH` | ChromaDB 索引路徑。 |
 | `AI_CHAT_LIMIT_PER_MINUTE` | 每個 Flask 程序的 AI 請求上限。 |
 | `FUNDING_MODEL_PATH` | 覆寫預設 Funding Rate 模型檔路徑。 |

@@ -54,7 +54,7 @@
 </nav>
 <main>
   <header>
-    <div><h1>Funding Rate 預測</h1><div class="subtle">Binance USDⓈ-M｜預測下一次實際結算資費</div></div>
+    <div><h1>Funding Rate 預測</h1><div class="subtle">Binance USDⓈ-M｜預測下一次實際結算資費</div><div class="subtle" id="cache-status">快取資料載入中…</div></div>
   </header>
   <div id="error" role="status"></div>
   <section class="cards" aria-label="市場總覽">
@@ -124,6 +124,7 @@ async function loadOverview() {
   document.getElementById('symbol-count').textContent=`${data.tracked_symbols} 個`;
   document.getElementById('data-time').textContent=fmtTime(data.latest_market_time);
   document.getElementById('model-name').textContent=data.selected_model;
+  document.getElementById('cache-status').textContent=data.cache_updated_at?`本機快取同步時間：${fmtTime(data.cache_updated_at)}`:'本機快取初始化中…';
   const m=data.test_metrics; document.getElementById('model-score').textContent=m?`${fmtMetric(m.mae)} / ${fmtMetric(m.rmse)}`:'尚無評估';
   const rows=data.model_evaluations||[];
   document.getElementById('evaluation-rows').innerHTML=rows.length?rows.map(row=>`<tr><td>${esc(row.model_name)} <span class="subtle">${esc(row.scope)}</span></td><td>${fmtMetric(row.mae)}</td><td>${fmtMetric(row.rmse)}</td><td>${Number(row.r2).toFixed(4)}</td><td>${fmtMetric(row.median_absolute_error)}</td><td>${row.sample_count.toLocaleString()}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">尚無測試集評估</td></tr>';
@@ -146,7 +147,10 @@ async function loadHistory(symbol) {
 }
 async function refresh() {
   try { document.getElementById('error').textContent=''; await Promise.all([loadOverview(),loadPredictions()]); }
-  catch(error) { document.getElementById('error').textContent=error.message; }
+  catch(error) {
+    if(error.message.includes('快取正在背景載入')) { setTimeout(refresh,2000); return; }
+    document.getElementById('error').textContent=error.message;
+  }
 }
 document.getElementById('chart-symbol').addEventListener('change',event=>loadHistory(event.target.value).catch(error=>document.getElementById('error').textContent=error.message));
 window.addEventListener('resize',()=>{const symbol=document.getElementById('chart-symbol').value;if(symbol)loadHistory(symbol);});

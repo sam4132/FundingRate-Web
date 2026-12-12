@@ -20,6 +20,12 @@ from funding_prediction.database import (
     make_session as make_prediction_session,
 )
 from funding_prediction.predictor import default_model_path
+from funding_prediction.local_cache import (
+    cache_updated_at,
+    get_cached,
+    initialize_cache,
+    replace_cache,
+)
 import joblib
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logger = logging.getLogger(__name__)
@@ -29,7 +35,7 @@ app = Flask(__name__)
 from rate_database import get_snapshot, initialize_database, replace_snapshot
 
 initialize_database()
-initialize_prediction_database()
+initialize_cache()
 
 API_SECRET = os.environ.get('API_SECRET', '4132')
 
@@ -72,19 +78,22 @@ def api_funding_predict():
     try:
         from funding_prediction.predictor import generate_predictions
 
-        return jsonify(generate_predictions())
+        result = generate_predictions()
+        _schedule_funding_cache_refresh()
+        return jsonify(result)
     except Exception:
+        # Sync may already have written new settlements/snapshots to Neon before
+        # prediction generation failed; refresh the display cache independently.
+        _schedule_funding_cache_refresh()
         logger.exception('Funding Rate 預測產生失敗')
         return jsonify({'error': 'prediction failed'}), 500
 
 
-@app.route('/api/funding/overview')
-def api_funding_overview():
+def _build_funding_cache_snapshot():
+    """Read Neon once and build the complete dashboard snapshot off-request."""
     initialize_prediction_database()
-    try:
-        bundle, model_label = _funding_model_info()
-    except Exception as exc:
-        return jsonify({'error': str(exc)}), 503
+    bundle, model_label = _funding_model_info()
+    run_id = str(bundle['run_id'])
     with make_prediction_session() as session:
         active_count = session.scalar(
             select(func.count()).select_from(TrackedSymbol)
@@ -98,26 +107,80 @@ def api_funding_overview():
         )
         latest_prediction_time = session.scalar(
             select(func.max(Prediction.prediction_time))
-            .where(Prediction.model_run_id == str(bundle['run_id']))
+            .where(Prediction.model_run_id == run_id)
         )
         evaluation = session.get(
             ModelEvaluation,
-            (str(bundle['run_id']), model_label, f"{bundle['selected_strategy']}_test"),
+            (run_id, model_label, f"{bundle['selected_strategy']}_test"),
         )
         evaluations = session.scalars(
             select(ModelEvaluation)
             .where(
-                ModelEvaluation.run_id == str(bundle['run_id']),
+                ModelEvaluation.run_id == run_id,
                 ModelEvaluation.scope.in_(['shared_test', 'per_symbol_test']),
             )
             .order_by(ModelEvaluation.scope, ModelEvaluation.mae)
         ).all()
-    return jsonify({
+        tracked_rows = session.scalars(
+            select(TrackedSymbol).where(TrackedSymbol.is_active.is_(True))
+        ).all()
+        tracked = {row.symbol: int(row.market_cap_rank) for row in tracked_rows}
+        prediction_rows = session.scalars(
+            select(Prediction)
+            .where(Prediction.model_run_id == run_id, Prediction.model_name == model_label)
+            .order_by(Prediction.prediction_time.desc())
+            .limit(max(200, len(tracked) * 48))
+        ).all()
+        symbols = list(tracked)
+        if symbols:
+            actual_ranked = select(
+                FundingHistory.symbol,
+                FundingHistory.funding_time,
+                FundingHistory.funding_rate,
+                func.row_number().over(
+                    partition_by=FundingHistory.symbol,
+                    order_by=FundingHistory.funding_time.desc(),
+                ).label('row_num'),
+            ).where(FundingHistory.symbol.in_(symbols)).subquery()
+            actual_rows = session.execute(
+                select(actual_ranked)
+                .where(actual_ranked.c.row_num <= 60)
+                .order_by(actual_ranked.c.symbol, actual_ranked.c.funding_time.desc())
+            ).all()
+            history_ranked = select(
+                Prediction.symbol,
+                Prediction.target_funding_time,
+                Prediction.prediction_time,
+                Prediction.predicted_funding_rate,
+                Prediction.actual_funding_rate,
+                func.row_number().over(
+                    partition_by=Prediction.symbol,
+                    order_by=(Prediction.target_funding_time.desc(), Prediction.prediction_time.desc()),
+                ).label('row_num'),
+            ).where(
+                Prediction.symbol.in_(symbols),
+                Prediction.model_run_id == run_id,
+                Prediction.model_name == model_label,
+            ).subquery()
+            history_prediction_rows = session.execute(
+                select(history_ranked)
+                .where(history_ranked.c.row_num <= 300)
+                .order_by(
+                    history_ranked.c.symbol,
+                    history_ranked.c.target_funding_time.desc(),
+                    history_ranked.c.prediction_time.desc(),
+                )
+            ).all()
+        else:
+            actual_rows = []
+            history_prediction_rows = []
+
+    overview = {
         'tracked_symbols': int(active_count),
         'latest_market_time': int(latest_market_time) if latest_market_time is not None else None,
         'latest_snapshot_time': int(latest_snapshot_time) if latest_snapshot_time is not None else None,
         'latest_prediction_time': int(latest_prediction_time) if latest_prediction_time is not None else None,
-        'model_run_id': str(bundle['run_id']),
+        'model_run_id': run_id,
         'selected_model': model_label,
         'validation_macro_mae': float(bundle['validation_macro_mae']),
         'test_metrics': ({
@@ -132,110 +195,129 @@ def api_funding_overview():
             'median_absolute_error': float(row.median_absolute_error),
             'sample_count': int(row.sample_count),
         } for row in evaluations],
-    })
-
-
-@app.route('/api/funding/predictions')
-def api_funding_predictions():
-    initialize_prediction_database()
-    try:
-        bundle, model_label = _funding_model_info()
-    except Exception as exc:
-        return jsonify({'error': str(exc)}), 503
-    with make_prediction_session() as session:
-        tracked = {
-            row.symbol: int(row.market_cap_rank)
-            for row in session.scalars(
-                select(TrackedSymbol).where(TrackedSymbol.is_active.is_(True))
-            ).all()
-        }
-        rows = session.scalars(
-            select(Prediction)
-            .where(
-                Prediction.model_run_id == str(bundle['run_id']),
-                Prediction.model_name == model_label,
-            )
-            .order_by(Prediction.prediction_time.desc())
-            .limit(max(200, len(tracked) * 48))
-        ).all()
+    }
     latest_by_symbol = {}
-    for row in rows:
+    for row in prediction_rows:
         latest_by_symbol.setdefault(row.symbol, row)
-    result = [{
-        'symbol': row.symbol,
-        'market_cap_rank': tracked.get(row.symbol),
-        'current_funding_rate': row.current_funding_rate,
-        'predicted_funding_rate': float(row.predicted_funding_rate),
-        'actual_funding_rate': row.actual_funding_rate,
-        'next_funding_time': int(row.target_funding_time),
-        'prediction_time': int(row.prediction_time),
-        'model_name': row.model_name,
-    } for row in latest_by_symbol.values()]
-    result.sort(key=lambda item: (item['market_cap_rank'] or 9999, item['symbol']))
-    return jsonify({'predictions': result, 'count': len(result)})
+    predictions = []
+    for row in latest_by_symbol.values():
+        predictions.append({
+            'symbol': row.symbol,
+            'market_cap_rank': tracked.get(row.symbol),
+            'current_funding_rate': row.current_funding_rate,
+            'predicted_funding_rate': float(row.predicted_funding_rate),
+            'actual_funding_rate': row.actual_funding_rate,
+            'next_funding_time': int(row.target_funding_time),
+            'prediction_time': int(row.prediction_time),
+            'model_name': row.model_name,
+        })
+    predictions.sort(key=lambda item: (item['market_cap_rank'] or 9999, item['symbol']))
 
-
-@app.route('/api/funding/evaluations')
-def api_funding_evaluations():
-    initialize_prediction_database()
-    try:
-        bundle, _ = _funding_model_info()
-    except Exception as exc:
-        return jsonify({'error': str(exc)}), 503
-    with make_prediction_session() as session:
-        rows = session.scalars(
-            select(ModelEvaluation)
-            .where(
-                ModelEvaluation.run_id == str(bundle['run_id']),
-                ModelEvaluation.scope.in_(['shared_test', 'per_symbol_test']),
-            )
-            .order_by(ModelEvaluation.scope, ModelEvaluation.mae)
-        ).all()
-    return jsonify({'evaluations': [{
+    evaluations_payload = [{
         'model_name': row.model_name, 'scope': row.scope,
         'mae': float(row.mae), 'rmse': float(row.rmse), 'r2': float(row.r2),
         'median_absolute_error': float(row.median_absolute_error),
         'sample_count': int(row.sample_count),
-    } for row in rows]})
+    } for row in evaluations]
 
-
-@app.route('/api/funding/history')
-def api_funding_history():
-    symbol = request.args.get('symbol', 'BTCUSDT').strip().upper()
-    initialize_prediction_database()
-    try:
-        bundle, model_label = _funding_model_info()
-    except Exception as exc:
-        return jsonify({'error': str(exc)}), 503
-    with make_prediction_session() as session:
-        actual_rows = session.scalars(
-            select(FundingHistory)
-            .where(FundingHistory.symbol == symbol)
-            .order_by(FundingHistory.funding_time.desc())
-            .limit(60)
-        ).all()
-        prediction_rows = session.scalars(
-            select(Prediction)
-            .where(
-                Prediction.symbol == symbol,
-                Prediction.model_run_id == str(bundle['run_id']),
-                Prediction.model_name == model_label,
-            )
-            .order_by(Prediction.target_funding_time.desc(), Prediction.prediction_time.desc())
-            .limit(300)
-        ).all()
-    actual = [{
-        'time': int(row.funding_time), 'rate': float(row.funding_rate)
-    } for row in reversed(actual_rows)]
-    by_target = {}
-    for row in prediction_rows:
+    actual_by_symbol = {}
+    for row in actual_rows:
+        entries = actual_by_symbol.setdefault(row.symbol, [])
+        if len(entries) < 60:
+            entries.append({'time': int(row.funding_time), 'rate': float(row.funding_rate)})
+    predicted_by_symbol = {}
+    for row in history_prediction_rows:
+        by_target = predicted_by_symbol.setdefault(row.symbol, {})
         by_target.setdefault(int(row.target_funding_time), {
             'time': int(row.target_funding_time),
             'predicted': float(row.predicted_funding_rate),
             'actual': float(row.actual_funding_rate) if row.actual_funding_rate is not None else None,
         })
-    comparisons = [by_target[key] for key in sorted(by_target)]
-    return jsonify({'symbol': symbol, 'actual_funding': actual, 'predicted_vs_actual': comparisons})
+    payloads = {
+        'overview': overview,
+        'predictions': {'predictions': predictions, 'count': len(predictions)},
+        'evaluations': {'evaluations': evaluations_payload},
+    }
+    for symbol in symbols:
+        comparisons = predicted_by_symbol.get(symbol, {})
+        # The page only needs a bounded recent window for its chart.
+        comparison_rows = [comparisons[key] for key in sorted(comparisons)[-300:]]
+        payloads[f'history:{symbol}'] = {
+            'symbol': symbol,
+            'actual_funding': list(reversed(actual_by_symbol.get(symbol, []))),
+            'predicted_vs_actual': comparison_rows,
+        }
+    return payloads
+
+
+_funding_cache_refresh_lock = threading.Lock()
+
+
+def _refresh_funding_cache_in_background():
+    if not _funding_cache_refresh_lock.acquire(blocking=False):
+        return
+    try:
+        snapshot = _build_funding_cache_snapshot()
+        count = replace_cache(snapshot)
+        logger.info('Funding 頁面本地快取已更新：%s 個資料集', count)
+    except Exception:
+        logger.exception('Funding 頁面快取更新失敗；保留上次快取')
+    finally:
+        _funding_cache_refresh_lock.release()
+
+
+def _schedule_funding_cache_refresh():
+    threading.Thread(
+        target=_refresh_funding_cache_in_background,
+        name='funding-cache-refresh',
+        daemon=True,
+    ).start()
+
+
+def _get_funding_cache(key: str):
+    try:
+        payload = get_cached(key)
+    except Exception:
+        logger.exception('讀取 Funding 本地快取失敗：%s', key)
+        payload = None
+    if payload is None:
+        _schedule_funding_cache_refresh()
+        return None
+    payload['cache_updated_at'] = cache_updated_at()
+    return payload
+
+
+@app.route('/api/funding/overview')
+def api_funding_overview():
+    payload = _get_funding_cache('overview')
+    return (jsonify(payload), 200) if payload is not None else (
+        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+    )
+
+
+@app.route('/api/funding/predictions')
+def api_funding_predictions():
+    payload = _get_funding_cache('predictions')
+    return (jsonify(payload), 200) if payload is not None else (
+        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+    )
+
+
+@app.route('/api/funding/evaluations')
+def api_funding_evaluations():
+    payload = _get_funding_cache('evaluations')
+    return (jsonify(payload), 200) if payload is not None else (
+        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+    )
+
+
+@app.route('/api/funding/history')
+def api_funding_history():
+    symbol = request.args.get('symbol', 'BTCUSDT').strip().upper()
+    payload = _get_funding_cache(f'history:{symbol}')
+    return (jsonify(payload), 200) if payload is not None else (
+        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+    )
 
 
 @app.route('/api/rates')
@@ -324,6 +406,11 @@ def ai_chat():
         return jsonify({'error': 'AI 分析暫時失敗，請稍後再試。'}), 502
     finally:
         _ai_slots.release()
+
+
+# Populate an ephemeral Render cache after process start without delaying startup
+# or the first HTTP response. Existing cache data remains readable during refresh.
+_schedule_funding_cache_refresh()
 
 
 if __name__ == '__main__':
