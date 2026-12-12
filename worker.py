@@ -19,8 +19,8 @@ except ImportError:
 
 # ===================== 設定區 =====================
 
-RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"  # 改成你的網址
-API_SECRET        = "4132"  
+RENDER_UPLOAD_URL =   # 改成你的網址
+API_SECRET        =  
 MAX_WORKERS       = 8             
 # ==================================================
 
