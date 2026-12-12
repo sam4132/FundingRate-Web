@@ -13,8 +13,8 @@ from fetchers import (
 
 # ===================== 設定區 =====================
 
-RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"
-API_SECRET        = "4132"       
+RENDER_UPLOAD_URL = ""
+API_SECRET        = ""       
 MAX_WORKERS       = 8             
 # ==================================================
 
