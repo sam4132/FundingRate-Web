@@ -297,7 +297,35 @@ tmux new-session -d -s funding-sync 'while true; do cd /data/data/com.termux/fil
 
    按 `Ctrl+B` 再按 `D` 離開。要讓它重開機後也開始，可把同一個 `tmux new-session -d ...` 命令加到 Termux:Boot 腳本；不要在已存在的 session 重複啟動。每週檢查 `~/funding-backup.log`，並定期把備份檔複製到電腦或另一個雲端位置。備份只留在手機，無法防止手機遺失或故障。
 
-## 9. 重新訓練模型的頻率
+## 9. 手機重開機後快速恢復三個常駐工作
+
+重開機會結束所有 tmux 工作。手機重新開機並解鎖後，打開 Termux，確認 `.bashrc` 已設定 `API_SECRET`、`DATABASE_URL`、`FUNDING_PREDICTION_URL` 和 `BACKUP_DATABASE_URL`，再一次啟動三個 tmux 工作階段：
+
+```sh
+termux-wake-lock
+cd ~/FundingRate-Web
+source ~/.bashrc
+
+tmux has-session -t uploader 2>/dev/null || tmux new-session -d -s uploader 'cd ~/FundingRate-Web; python -u worker.py >> worker.log 2>&1'
+tmux has-session -t funding-sync 2>/dev/null || tmux new-session -d -s funding-sync 'cd ~/FundingRate-Web; while true; do python -m funding_prediction.ingest sync >> funding_sync.log 2>&1; sleep 3600; done'
+tmux has-session -t funding-backup 2>/dev/null || tmux new-session -d -s funding-backup 'cd ~/FundingRate-Web; while true; do python -m funding_prediction.backup_postgres --directory ~/storage/shared/Documents/funding-prediction-backups --keep 4 >> ~/funding-backup.log 2>&1; sleep 604800; done'
+
+tmux ls
+```
+
+三個工作分別是：`uploader` 上傳跨交易所費率、`funding-sync` 每小時更新 Binance 資料並請 Render 產生預測、`funding-backup` 每週備份 Neon。`tmux has-session` 會略過已存在的工作，避免重複開啟。
+
+`tmux ls` 應列出這三個 session。查看各工作紀錄：
+
+```sh
+tail -n 30 ~/FundingRate-Web/worker.log
+tail -n 30 ~/FundingRate-Web/funding_sync.log
+tail -n 30 ~/funding-backup.log
+```
+
+若有 Termux:Boot 腳本已自動啟動 `uploader`，上述指令會保留它並只啟動缺少的工作。若 shell 回報 `FundingRate-Web` 找不到，先用 `ls ~` 確認專案資料夾名稱，並把指令中的路徑改成實際位置。
+
+## 10. 重新訓練模型的頻率
 
 不要跟著每小時的 `sync` 一起訓練。建議先累積至少 1 個月的線上預測與實際結算配對，再每月檢查一次；若實際 MAE 持續惡化，或市場狀態明顯改變，再提早訓練。重新訓練使用最近六個月資料，仍走時間順序驗證，只有新模型在未參與訓練的測試區間勝過目前模型和 Previous Funding Rate baseline 時才替換。
 
@@ -311,7 +339,7 @@ $env:DATABASE_URL = "貼上 Neon PostgreSQL connection string"
 
 檢查 `instance/models/training_summary.json` 的測試指標與 baseline，再將新模型複製到 `funding_prediction/artifacts/funding_model.joblib`，提交 GitHub 讓 Render 重新部署。保留舊模型檔作為回退版本。模型表現穩定時不必為了排程而硬換新模型。
 
-## 10. 上線驗收清單
+## 11. 上線驗收清單
 
 - Render Deploy Logs 顯示 Gunicorn 啟動，沒有缺少環境變數或資料庫錯誤。
 - `/` 與 `/predictions` 都能開啟。
@@ -321,7 +349,7 @@ $env:DATABASE_URL = "貼上 Neon PostgreSQL connection string"
 - 手機重新開機後，檢查 `worker.log` 是否再次更新；等一小時後確認 Funding sync 也有成功執行。
 - Neon 使用量低於 1 GB，並已將資料定期匯出到自己的電腦或其他儲存位置。
 
-## 11. 常見錯誤
+## 12. 常見錯誤
 
 | 現象 | 優先檢查 |
 | --- | --- |
