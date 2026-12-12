@@ -39,6 +39,8 @@ For a limited API smoke run, use one symbol and a one-day range: `python -m fund
 
 `python -m funding_prediction.ingest sync` updates market history, saves one snapshot, reconciles any newly settled predictions, tries to generate fresh predictions, and deletes rows older than the latest six calendar months from the market time-series and prediction tables. `python -m funding_prediction.ingest cleanup` runs the retention cleanup manually. Model evaluation rows and tracked-symbol metadata are retained because they are small. Schedule sync hourly to keep all four steps moving; `python -m funding_prediction.ingest snapshot` and `python -m funding_prediction.ingest predict` can also be run separately. The REST field is explicitly named `lastFundingRate` by Binance and is stored with that source-field name, rather than relabeled as a confirmed next-settlement estimate. Snapshot history starts when collection is enabled and cannot be backfilled from Binance.
 
+To keep Termux free of the ML model runtime, set `FUNDING_PREDICTION_URL` to the deployed `/api/funding/predict` endpoint and set `API_SECRET` to the web service's upload secret. After syncing and saving snapshots, the collector calls this authenticated endpoint; Flask loads the model using the pinned server-side scikit-learn version. Without `FUNDING_PREDICTION_URL`, `sync` generates predictions in its local Python environment.
+
 Neon Free has a finite storage allowance, so check its database size periodically even with six-month retention enabled. Create a compressed PostgreSQL backup with `python -m funding_prediction.backup_postgres`. The backup command requires `pg_dump` and a direct (unpooled) connection string in `BACKUP_DATABASE_URL`; the application can continue using its normal `DATABASE_URL`. It keeps the latest four local dumps in the chosen directory. Copy dumps off the phone/computer to another storage location; a backup stored beside the running device is not an independent backup.
 
 Spot and Futures OHLCV are stored so later feature work can calculate price basis and returns. The simple close-to-close basis is only a proxy for Binance's order-book-based Premium Index.
@@ -67,7 +69,7 @@ The live feature builder takes the latest fully closed candles and applies the s
 
 Run `python -m funding_prediction.ingest sync` hourly from Termux or another scheduler, using the same persistent `DATABASE_URL` as the Flask service. This command is idempotent and writes the prediction after a successful data update. To generate one manually, run `python -m funding_prediction.ingest predict`.
 
-The dashboard is available at `/predictions`. Its JSON endpoints are `/api/funding/overview`, `/api/funding/predictions`, `/api/funding/evaluations`, and `/api/funding/history?symbol=BTCUSDT`. The existing cross-exchange homepage remains at `/`.
+The dashboard is available at `/predictions`. Its JSON endpoints are `/api/funding/overview`, `/api/funding/predictions`, `/api/funding/evaluations`, and `/api/funding/history?symbol=BTCUSDT`. `POST /api/funding/predict` generates fresh predictions and requires the same `X-Api-Key` as the upload endpoint. The existing cross-exchange homepage remains at `/`.
 
 For a PostgreSQL deployment, set `DATABASE_URL` in the web service and the Termux collector to the same database. To copy the local SQLite history into that database, set `DATABASE_URL` in a local shell to the destination and run:
 

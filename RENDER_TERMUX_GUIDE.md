@@ -176,9 +176,11 @@ termux-wake-lock
 cd /data/data/com.termux/files/home/flask-phone
 export RENDER_UPLOAD_URL="https://你的服務名稱.onrender.com/api/upload_data"
 export API_SECRET="你的新長隨機密鑰"
-# 若使用手機同步預測資料，還要設定以下 Neon pooled URL：
+# 預測資料同步時，手機透過 Neon pooled URL 寫資料：
 export DATABASE_URL="Neon pooled connection string"
-# 若在手機排程備份，還要設定 Neon direct/unpooled URL：
+# 手機同步完成後，呼叫 Render 上的模型產生預測：
+export FUNDING_PREDICTION_URL="https://你的服務名稱.onrender.com/api/funding/predict"
+# 若在手機排程備份，才需要 Neon direct/unpooled URL：
 export BACKUP_DATABASE_URL="Neon direct connection string"
 tmux new-session -d -s uploader 'python -u worker.py >> worker.log 2>&1'
 ```
@@ -199,40 +201,41 @@ Termux:Boot 只能在手機重新開機後、使用者解鎖裝置並允許啟�
 
 ## 8. 同步 Funding Rate 預測資料
 
-`worker.py` 不會收集 ML 預測所需的 Binance 歷史資料。預測流程要另外跑 `funding_prediction.ingest sync`，而且必須連到跟 Render Web Service 相同的 PostgreSQL。
+`worker.py` 不會收集 ML 預測所需的 Binance 歷史資料。要更新預測資料，另外執行 `funding_prediction.ingest sync`，並設定 Neon `DATABASE_URL`。手機同步完成後，會呼叫 Render 的 `/api/funding/predict`；模型在 Render 上以訓練時固定的 scikit-learn 版本載入。此端點使用與 `/api/upload_data` 相同的 `API_SECRET` 驗證。
 
-### 先嘗試在 Termux 執行（需額外安裝 ML 套件）
+### 設定手機同步與遠端預測
 
-在 Neon Console 按 **Connect** 複製 connection string，然後在 Termux 設定：
+在 Neon Console 按 **Connect** 複製 pooled connection string，然後在 Termux 設定下列環境變數（Render 網址與密鑰換成自己的）：
 
 ```sh
 echo 'export DATABASE_URL="貼上 Neon PostgreSQL connection string"' >> ~/.bashrc
+echo 'export FUNDING_PREDICTION_URL="https://你的服務名稱.onrender.com/api/funding/predict"' >> ~/.bashrc
+# API_SECRET 已在前面設定過時不要重複新增；它必須與 Render 完全相同。
 source ~/.bashrc
 ```
 
-不要貼 Internal URL 到手機外網環境，也不要把這個值放進 GitHub。再試安裝資料收集／預測依賴：
+安裝資料同步需要的 Python 套件：
 
 ```sh
-pkg install python-numpy
-python -m pip install requests SQLAlchemy 'psycopg[binary]' joblib pandas scikit-learn
+python -m pip install requests SQLAlchemy 'psycopg[binary]'
 ```
 
-Termux 的 NumPy 等原生套件必須使用適合 Android 的套件來源；官方 Termux 套件庫提供 `python-numpy`，安裝是否成功仍受手機架構、Python 版本和套件庫狀態影響。[Termux NumPy 套件](https://github.com/termux/termux-packages/tree/master/packages/python-numpy)
+Termux 不需要安裝 Pandas 或 scikit-learn 來產生預測；那些套件和模型都在 Render 上執行。這也避免手機端 sklearn 版本與已訓練 joblib 模型不相容。
 
 測試：
 
 ```sh
 cd ~/flask-phone
-python -c 'import numpy, pandas, sklearn, joblib, psycopg; print("ML_DEPS_OK")'
+python -c 'import requests, sqlalchemy, psycopg; print("SYNC_DEPS_OK")'
 python -m funding_prediction.ingest check
 python -m funding_prediction.ingest sync
 ```
 
-如果在 NumPy、Pandas、scikit-learn 或模型載入遇到安裝錯誤，不要在手機上硬編譯或改模型版本。保持 `worker.py` 繼續上傳首頁資料；Funding Rate 增量同步改由有完整 Python 環境的電腦或雲端排程執行，並使用相同 PostgreSQL。手機 Termux 跑一般 HTTP worker 比跑整套科學計算／ML 相依性穩定。
+成功時應看到 Binance 增量資料與快照更新，接著出現 Render 模型預測結果和 `prediction_count`。若手機已裝了不同版本的 scikit-learn，並不影響遠端預測；不必在手機載入模型。
 
 初次遷移後，Neon DB 已有六個月歷史資料；之後每小時執行 `python -m funding_prediction.ingest sync` 即可增量更新並產生預測。這項命令會連線 Binance 並寫入 Neon PostgreSQL，不需要透過 Flask 上傳 API。
 
-若前面的 ML 依賴測試全通過，可以另外開一個 Termux 分頁／tmux 工作排程每小時執行：
+另外開一個 Termux 分頁／tmux 工作排程每小時執行：
 
 ```sh
 cd ~/flask-phone
@@ -255,7 +258,7 @@ tail -n 50 ~/flask-phone/funding_sync.log
 tmux new-session -d -s funding-sync 'while true; do cd /data/data/com.termux/files/home/flask-phone; python -m funding_prediction.ingest sync >> funding_sync.log 2>&1; sleep 3600; done'
 ```
 
-只有在 Termux 的 ML 依賴匯入測試成功後才加入這段。若不成功，將此排程移到電腦或雲端 Linux 環境，並設定相同 `DATABASE_URL`。
+開機自動執行時，確保 Termux:Boot 腳本也 export `DATABASE_URL` 和 `FUNDING_PREDICTION_URL`。若同步發生套件或 Neon 連線錯誤，再將同步排程移到電腦或雲端 Linux 環境，並設定相同 `DATABASE_URL`。
 
 ### 每週備份 Neon PostgreSQL
 
@@ -328,5 +331,5 @@ $env:DATABASE_URL = "貼上 Neon PostgreSQL connection string"
 | 網站重啟後首頁短暫空白 | 原首頁快照目前用暫存 SQLite；手機成功上傳後會重建。 |
 | `/predictions` 沒有即時預測 | `ingest sync` 尚未排程、Termux 沒有 `DATABASE_URL`，或資料庫 URL 指錯。 |
 | Termux 一段時間後停止 | 解除 Termux／Termux:Boot 電池最佳化，確認手機廠商背景限制；重開後查看 log。 |
-| `pip install` 在 NumPy／scikit-learn 失敗 | 不要在 Termux 安裝整份 requirements；ML sync 改在標準 Linux/Python 環境跑。 |
+| 手機同步成功但沒有產生新預測 | 確認 Render 已部署包含 `/api/funding/predict` 的新版，並確認 Termux 有 `FUNDING_PREDICTION_URL`、`API_SECRET`；看 Render Logs 中的預測錯誤。 |
 

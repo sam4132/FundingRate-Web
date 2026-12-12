@@ -6,9 +6,11 @@ import argparse
 import calendar
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import requests
 from sqlalchemy import delete, func, select, update
 
 from .binance_client import BinanceClient, market_cap_top
@@ -444,9 +446,22 @@ def run_sync(symbols: list[str] | None = None, backfill: bool = False,
         snapshots_ok = False
     if snapshots_ok:
         try:
-            from .predictor import generate_predictions
+            prediction_url = os.environ.get("FUNDING_PREDICTION_URL")
+            if prediction_url:
+                api_secret = os.environ.get("API_SECRET")
+                if not api_secret:
+                    raise RuntimeError("設定 FUNDING_PREDICTION_URL 時也必須設定 API_SECRET")
+                response = requests.post(
+                    prediction_url,
+                    headers={"X-Api-Key": api_secret},
+                    timeout=180,
+                )
+                response.raise_for_status()
+                logger.info("Render 模型預測完成：%s", response.json())
+            else:
+                from .predictor import generate_predictions
 
-            generate_predictions()
+                generate_predictions()
         except Exception:
             # Data collection remains useful before a model has been trained/deployed.
             logger.exception("資料更新完成，但本次即時預測未能產生")

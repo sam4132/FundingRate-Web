@@ -64,6 +64,20 @@ def _funding_model_info():
     return bundle, f"{bundle['selected_model']}:{bundle['selected_strategy']}"
 
 
+@app.route('/api/funding/predict', methods=['POST'])
+def api_funding_predict():
+    """Generate predictions on the server's pinned sklearn version."""
+    if request.headers.get('X-Api-Key', '') != API_SECRET:
+        return jsonify({'error': 'unauthorized'}), 401
+    try:
+        from funding_prediction.predictor import generate_predictions
+
+        return jsonify(generate_predictions())
+    except Exception:
+        logger.exception('Funding Rate 預測產生失敗')
+        return jsonify({'error': 'prediction failed'}), 500
+
+
 @app.route('/api/funding/overview')
 def api_funding_overview():
     initialize_prediction_database()
