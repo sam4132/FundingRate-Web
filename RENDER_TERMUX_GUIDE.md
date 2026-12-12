@@ -65,7 +65,9 @@ Render 會從 GitHub 取得程式碼。這個資料夾目前不含 `.git`，所�
 
 ### Render 暫存檔注意事項
 
-預測資料使用 `DATABASE_URL` PostgreSQL；不要漏設。原首頁跨交易所快照目前仍以 SQLite 寫在本機暫存目錄，Render 重啟／重新部署後會消失，但手機下次成功上傳會重新填入。這表示首頁資料不是歷史保存。若要保存每次首頁快照，需再將 `rate_database.py` 改為 PostgreSQL；本指南先確保目前既有功能能上線與自動恢復。[Render 檔案系統說明](https://render.com/docs/free)
+預測資料以 `DATABASE_URL` PostgreSQL 為正式資料來源；預測頁面讀取 Render 本地 SQLite 快取。服務啟動後會在背景從 PostgreSQL 建立快取，手機每次更新資料並呼叫 `/api/funding/predict` 後也會觸發背景重建。快取重建失敗時會保留上次資料，不讓網頁請求等待 Neon。Render 免費服務的本地檔案可能在重啟／重新部署後消失，因此快取會重新建立；若建立期間首次開啟預測頁，頁面會短暫重試。`FUNDING_CACHE_DB_PATH` 可指定快取檔案位置，但免費服務沒有持久磁碟時，指定路徑也不會讓資料跨重啟保存。[Render 檔案系統說明](https://render.com/docs/free)
+
+原首頁跨交易所快照也仍以 SQLite 寫在本機暫存目錄，Render 重啟／重新部署後會消失，但手機下次成功上傳會重新填入。這表示首頁資料不是歷史保存。若要保存每次首頁快照，需再將 `rate_database.py` 改為 PostgreSQL。
 
 ## 4. 把本機 6 個月預測資料遷移到 Render
 
