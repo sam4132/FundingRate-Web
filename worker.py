@@ -1,20 +1,26 @@
 import time
 import json
+import os
+import inspect
 import requests
 import logging
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from fetchers import (
-    EXCHANGE_IDS,
-    BULK_FETCHERS,
-    SINGLE_QUERY_FETCHERS,
-    BINANCE_FETCHER
-)
+from fetchers import EXCHANGE_IDS, ALL_FETCHERS
+
+try:
+    from fetchers import BULK_FETCHERS, SINGLE_QUERY_FETCHERS, BINANCE_FETCHER
+except ImportError:
+    # Older fetchers.py versions expose ALL_FETCHERS but not the grouped lists.
+    # They still work by running all non-Binance fetchers through the bulk path.
+    BINANCE_FETCHER = next((item for item in ALL_FETCHERS if item.name == "binance"), None)
+    SINGLE_QUERY_FETCHERS = []
+    BULK_FETCHERS = [item for item in ALL_FETCHERS if item is not BINANCE_FETCHER]
 
 # ===================== 設定區 =====================
 
-RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"
-API_SECRET        = "4132"       
+RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"  # 改成你的網址
+API_SECRET        = "4132"  
 MAX_WORKERS       = 8             
 # ==================================================
 
@@ -42,6 +48,14 @@ def aggregate(raw: dict) -> list:
     lst = list(agg.values())
     lst.sort(key=lambda x: x.get('binance_rate') if x.get('binance_rate') is not None else float('inf'))
     return lst
+
+
+def call_fetcher(fetcher, symbols=None):
+    """Call both older fetchers.fetch() and newer fetch(top_symbols=...) APIs."""
+    fetch_method = fetcher.fetch
+    if symbols is not None and "top_symbols" in inspect.signature(fetch_method).parameters:
+        return fetch_method(top_symbols=symbols)
+    return fetch_method()
 
 import zlib  # 引入 zlib
 
@@ -95,6 +109,9 @@ def get_sleep_seconds():
     return wait_seconds, next_run.strftime('%H:%M:%S')
 
 def main():
+    if not RENDER_UPLOAD_URL or not API_SECRET:
+        worker_logger.error("請先設定 RENDER_UPLOAD_URL 與 API_SECRET 環境變數。")
+        return
     if not BINANCE_FETCHER:
         worker_logger.error("錯誤：在 fetchers.py 中找不到 BinanceFetcher。")
         return
@@ -131,7 +148,7 @@ def main():
             # --- 步驟 3: 並行抓取其他交易所 ---
             def run_fetcher(fetcher, symbols=None):
                 try:
-                    data = fetcher.fetch(top_symbols=symbols)
+                    data = call_fetcher(fetcher, symbols)
                     return fetcher.name, data
                 except Exception as e:
                     fetcher_logger.error(f"  [{fetcher.name}] 失敗: {e}")

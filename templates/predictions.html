@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Funding Rate 預測</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --blue:#58a6ff; --green:#3fb950; --red:#f85149; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { max-width:1440px; margin:auto; padding:22px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+    h1 { margin:0; font-size:22px; }
+    h2 { margin:0 0 14px; font-size:16px; }
+    a { color:var(--blue); text-decoration:none; }
+    .subtle { color:var(--muted); font-size:12px; }
+    .cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+    .card,.panel { background:var(--panel); border:1px solid var(--line); border-radius:9px; }
+    .card { padding:15px; min-height:88px; }
+    .card label { display:block; color:var(--muted); font-size:12px; margin-bottom:8px; }
+    .card strong { font-size:18px; overflow-wrap:anywhere; }
+    .panel { padding:16px; margin-bottom:16px; }
+    .table-wrap { overflow:auto; }
+    table { width:100%; border-collapse:collapse; white-space:nowrap; }
+    th,td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:right; }
+    th { position:sticky; top:0; background:var(--panel); color:var(--muted); font-size:12px; }
+    th:first-child,td:first-child { text-align:left; }
+    tr:last-child td { border-bottom:0; }
+    .pos { color:var(--green); } .neg { color:var(--red); }
+    .empty { padding:26px; text-align:center; color:var(--muted); }
+    .charts { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .chart-box { min-width:0; }
+    canvas { display:block; width:100%; height:250px; }
+    .chart-controls { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; }
+    select { border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); padding:6px 8px; }
+    .legend { color:var(--muted); font-size:11px; margin-top:4px; }
+    .legend span { margin-right:14px; }
+    .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; }
+    #error { color:var(--red); margin:8px 0; }
+    .site-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+    .site-tab { display:flex; align-items:center; justify-content:center; gap:9px; min-height:44px; border:1px solid var(--line); border-radius:8px; color:#aab3c2; background:#11151b; text-decoration:none; font:600 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .site-tab:hover { background:#1b2230; border-color:var(--blue); color:#eaf2ff; }
+    .site-tab.active { color:#fff; background:#1d2b43; border-color:var(--blue); box-shadow:inset 0 -2px #60a5fa; }
+    .tab-icon { font-size:16px; }
+    .tab-subtitle { color:#8792a5; font-size:10px; font-weight:400; }
+    @media(max-width:850px) { .cards{grid-template-columns:repeat(2,minmax(0,1fr));} .charts{grid-template-columns:1fr;} }
+    @media(max-width:520px) { main{padding:12px;} header{align-items:flex-start;} h1{font-size:18px;} .cards{gap:8px;} .card{padding:11px;} .card strong{font-size:15px;} .panel{padding:12px;} .site-tab{gap:5px; min-height:42px; font-size:12px;} .tab-subtitle{display:none;} }
+  </style>
+</head>
+<body>
+<nav class="site-nav" aria-label="主要分頁">
+  <a class="site-tab" href="/"><span class="tab-icon">▦</span><span>資費監控</span><span class="tab-subtitle">多交易所即時費率</span></a>
+  <a class="site-tab active" href="/predictions" aria-current="page"><span class="tab-icon">◉</span><span>Funding 預測</span><span class="tab-subtitle">下一次結算預測</span></a>
+</nav>
+<main>
+  <header>
+    <div><h1>Funding Rate 預測</h1><div class="subtle">Binance USDⓈ-M｜預測下一次實際結算資費</div></div>
+  </header>
+  <div id="error" role="status"></div>
+  <section class="cards" aria-label="市場總覽">
+    <div class="card"><label>追蹤幣種</label><strong id="symbol-count">—</strong></div>
+    <div class="card"><label>最新資料時間</label><strong id="data-time">—</strong></div>
+    <div class="card"><label>目前模型</label><strong id="model-name">—</strong></div>
+    <div class="card"><label>測試集 MAE / RMSE</label><strong id="model-score">—</strong></div>
+  </section>
+
+  <section class="panel">
+    <h2>下一次結算預測</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Symbol</th><th>Binance 最新資費欄位</th><th>模型預測資費</th><th>下一次結算</th><th>預測資料時間</th></tr></thead>
+      <tbody id="prediction-rows"><tr><td colspan="5" class="empty">載入中…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section class="panel">
+    <div class="chart-controls"><h2>資費與預測歷史</h2><label class="subtle">幣種 <select id="chart-symbol"></select></label></div>
+    <div class="charts">
+      <div class="chart-box"><div class="subtle">歷史實際 Funding Rate</div><canvas id="funding-chart"></canvas></div>
+      <div class="chart-box"><div class="subtle">預測值與結算實際值（已結算事件）</div><canvas id="compare-chart"></canvas></div>
+    </div>
+    <div class="legend"><span><i class="dot" style="background:#58a6ff"></i>實際資費</span><span><i class="dot" style="background:#d2a8ff"></i>預測資費</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>模型測試集評估比較</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>模型 / 策略</th><th>MAE</th><th>RMSE</th><th>R²</th><th>Median AE</th><th>樣本數</th></tr></thead>
+      <tbody id="evaluation-rows"><tr><td colspan="6" class="empty">載入中…</td></tr></tbody>
+    </table></div>
+  </section>
+  <div class="subtle">資費數值以百分比顯示。每小時執行一次資料更新可同時保存快照並產生新預測。</div>
+</main>
+<script>
+const fmtRate = value => value == null ? '—' : `${(Number(value) * 100).toFixed(6)}%`;
+const fmtTime = value => value == null ? '—' : new Intl.DateTimeFormat('zh-TW', {timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(Number(value)));
+const fmtMetric = value => value == null ? '—' : Number(value).toExponential(3);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+let chartSymbols = [];
+
+function drawChart(canvas, series, labels) {
+  const rect = canvas.getBoundingClientRect();
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, rect.width * scale); canvas.height = Math.max(1, rect.height * scale);
+  const ctx = canvas.getContext('2d'); ctx.scale(scale, scale);
+  const width = rect.width, height = rect.height, pad = {l:52,r:12,t:14,b:30};
+  ctx.clearRect(0,0,width,height);
+  const values = series.flatMap(item => item.values.filter(v => v != null && Number.isFinite(Number(v))));
+  if (!values.length) { ctx.fillStyle='#8b949e'; ctx.fillText('尚無可繪製資料',12,28); return; }
+  let min = Math.min(...values), max = Math.max(...values);
+  if (min === max) { min -= Math.abs(min || 1)*0.1; max += Math.abs(max || 1)*0.1; }
+  const range = max-min, plotW=width-pad.l-pad.r, plotH=height-pad.t-pad.b;
+  ctx.font='10px system-ui'; ctx.strokeStyle='#30363d'; ctx.fillStyle='#8b949e'; ctx.lineWidth=1;
+  for(let i=0;i<5;i++) { const y=pad.t+plotH*i/4; ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(width-pad.r,y);ctx.stroke();ctx.fillText(`${((max-range*i/4)*100).toFixed(4)}%`,2,y+3); }
+  series.forEach(item => {
+    ctx.strokeStyle=item.color;ctx.lineWidth=2;ctx.beginPath();let started=false;
+    item.values.forEach((value,index)=>{ if(value==null||!Number.isFinite(Number(value)))return; const x=pad.l+(labels.length<2?plotW/2:plotW*index/(labels.length-1)); const y=pad.t+plotH*(max-Number(value))/range; if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y); });
+    if(started)ctx.stroke();
+  });
+  const first=labels[0]||'',last=labels[labels.length-1]||'';ctx.fillStyle='#8b949e';ctx.fillText(first,pad.l,height-8);ctx.fillText(last,Math.max(pad.l,width-pad.r-55),height-8);
+}
+
+async function loadOverview() {
+  const r=await fetch('/api/funding/overview'); const data=await r.json(); if(!r.ok)throw new Error(data.error||'模型總覽載入失敗');
+  document.getElementById('symbol-count').textContent=`${data.tracked_symbols} 個`;
+  document.getElementById('data-time').textContent=fmtTime(data.latest_market_time);
+  document.getElementById('model-name').textContent=data.selected_model;
+  const m=data.test_metrics; document.getElementById('model-score').textContent=m?`${fmtMetric(m.mae)} / ${fmtMetric(m.rmse)}`:'尚無評估';
+  const rows=data.model_evaluations||[];
+  document.getElementById('evaluation-rows').innerHTML=rows.length?rows.map(row=>`<tr><td>${esc(row.model_name)} <span class="subtle">${esc(row.scope)}</span></td><td>${fmtMetric(row.mae)}</td><td>${fmtMetric(row.rmse)}</td><td>${Number(row.r2).toFixed(4)}</td><td>${fmtMetric(row.median_absolute_error)}</td><td>${row.sample_count.toLocaleString()}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">尚無測試集評估</td></tr>';
+}
+async function loadPredictions() {
+  const r=await fetch('/api/funding/predictions'); const data=await r.json(); if(!r.ok)throw new Error(data.error||'預測資料載入失敗');
+  const rows=data.predictions||[];
+  document.getElementById('prediction-rows').innerHTML=rows.length?rows.map(row=>`<tr><td>${esc(row.symbol)}</td><td class="${Number(row.current_funding_rate)>=0?'pos':'neg'}">${fmtRate(row.current_funding_rate)}</td><td class="${Number(row.predicted_funding_rate)>=0?'pos':'neg'}">${fmtRate(row.predicted_funding_rate)}</td><td>${fmtTime(row.next_funding_time)}</td><td>${fmtTime(row.prediction_time)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">還沒有預測。請先執行 funding_prediction.ingest sync。</td></tr>';
+  chartSymbols=rows.map(row=>row.symbol);
+  const selector=document.getElementById('chart-symbol'), old=selector.value;
+  selector.innerHTML=chartSymbols.map(symbol=>`<option value="${esc(symbol)}">${esc(symbol)}</option>`).join('');
+  if(chartSymbols.includes(old))selector.value=old;
+  if(selector.value)await loadHistory(selector.value);
+}
+async function loadHistory(symbol) {
+  const r=await fetch(`/api/funding/history?symbol=${encodeURIComponent(symbol)}`);const data=await r.json();if(!r.ok)throw new Error(data.error||'歷史資料載入失敗');
+  const actual=data.actual_funding||[], compare=(data.predicted_vs_actual||[]).filter(item=>item.actual!=null);
+  drawChart(document.getElementById('funding-chart'),[{color:'#58a6ff',values:actual.map(item=>item.rate)}],actual.map(item=>fmtTime(item.time)));
+  drawChart(document.getElementById('compare-chart'),[{color:'#d2a8ff',values:compare.map(item=>item.predicted)},{color:'#58a6ff',values:compare.map(item=>item.actual)}],compare.map(item=>fmtTime(item.time)));
+}
+async function refresh() {
+  try { document.getElementById('error').textContent=''; await Promise.all([loadOverview(),loadPredictions()]); }
+  catch(error) { document.getElementById('error').textContent=error.message; }
+}
+document.getElementById('chart-symbol').addEventListener('change',event=>loadHistory(event.target.value).catch(error=>document.getElementById('error').textContent=error.message));
+window.addEventListener('resize',()=>{const symbol=document.getElementById('chart-symbol').value;if(symbol)loadHistory(symbol);});
+refresh();setInterval(refresh,60000);
+</script>
+</body>
+</html>
