@@ -86,8 +86,6 @@ def _predict_in_background():
 
 @app.route('/api/funding/predict', methods=['POST'])
 def api_funding_predict():
-    if not _authorized():
-        return jsonify({'error': 'unauthorized'}), 401
     if not _predict_lock.acquire(blocking=False):
         return jsonify({'status': 'already running'}), 409
     threading.Thread(target=_predict_in_background, daemon=True).start()
