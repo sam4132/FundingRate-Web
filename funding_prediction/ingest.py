@@ -446,7 +446,7 @@ def run_sync(symbols: list[str] | None = None, backfill: bool = False,
         snapshots_ok = False
     if snapshots_ok:
         try:
-            prediction_url = "https://flask-b3p2.onrender.com/api/funding/predict"
+            prediction_url = ""
             if prediction_url:
                 api_secret = "4132"
                 response = requests.post(
