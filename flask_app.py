@@ -435,7 +435,7 @@ def ai_chat():
 
 # Populate an ephemeral Render cache after process start without delaying startup
 # or the first HTTP response. Existing cache data remains readable during refresh.
-_schedule_funding_cache_refresh()
+
 @app.route('/api/funding/debug-stack')
 def debug_stack():
     import sys, traceback
