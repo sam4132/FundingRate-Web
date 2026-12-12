@@ -2,13 +2,14 @@
 
 這是一個跨交易所加密貨幣資金費率聚合網站，並在原有網站上整合 Gemini AI 助理。Python Fetcher 從 Binance、Bybit、OKX、Bitget、Gate、KuCoin、MEXC 等交易所取得永續合約資金費率，將不同 API 格式統一整理後傳送至 Flask。網站提供費率搜尋、篩選、排序與資料視覺化；AI 助理則讓使用者以自然語言查詢指定幣種、比較交易所費率、掃描全市場或檢索套利知識。
 
-
+此專案是面試展示用的 AI 分析 MVP，不會自動下單，也不保證套利獲利。
 
 ## 功能
 
-- 跨交易所資料聚合：透過 Python Fetcher 呼叫多家交易所 API，整理費率及結算時間等欄位，並依幣種合併資料。
-- Web 資費監控：使用 Flask 提供資料 API，前端呈現各幣種的跨交易所費率與結算時間，支援搜尋、正／負費率篩選、套利篩選及依交易所費率排序。
-- 資料接收與儲存：手機端維持原有定期抓取與 HTTP POST 上傳流程；Flask 接收最新快照並使用 SQLite 儲存。
+- **跨交易所資料聚合：**透過 Python Fetcher 呼叫多家交易所 API，整理費率及結算時間等欄位，並依幣種合併資料。
+- **Web 資費監控：**使用 Flask 提供資料 API，前端呈現各幣種的跨交易所費率與結算時間，支援搜尋、正／負費率篩選、套利篩選及依交易所費率排序。
+- **資料接收與儲存：**手機端維持原有定期抓取與 HTTP POST 上傳流程；Flask 接收最新快照並使用 SQLite 儲存。
+- **Binance 資費預測：**以歷史結算、5 分鐘 Premium Index、Index/Mark 價格與 37 項特徵預測下一次 Funding Rate，並於 `/predictions` 顯示模型回測與最新預測。
 - 使用 Google Gemini 官方 Python SDK，透過 Function Calling 讓模型選擇後端工具。
 - 自行實作有回合上限的 Agent Loop，將工具執行結果回傳 Gemini，再由模型整理回答。
 - 使用 Gemini Embedding、ChromaDB 與 Markdown 知識文件建立 RAG 搜尋流程。
@@ -47,6 +48,10 @@ flowchart LR
 5. 網頁提供幣種搜尋、正／負費率篩選、套利篩選、點選交易所欄位排序及手動刷新。
 
 手機端 Fetcher 負責取得交易所資料；Flask 負責接收、保存及提供資料。AI 功能直接使用 Flask 中的資料庫與知識庫，不會額外呼叫交易所 API。
+
+## Binance Funding Rate 預測
+
+預測資料收集、特徵、訓練與上線指令集中在 [`funding_prediction/README.md`](funding_prediction/README.md)。網站啟動後可由 `/predictions` 查看最新預測；執行 `python -m funding_prediction.ingest sync` 會增量更新資料、保存 Funding Rate 快照、配對已結算結果並嘗試產生新預測。Render 上請為預測模組設定持久化 PostgreSQL `DATABASE_URL`，本機 SQLite 可用 `funding_prediction.migrate_sqlite` 複製到該資料庫。
 
 ## Agent 工具
 
@@ -99,11 +104,22 @@ flask-phone/
 ├── fetchers.py             # 手機端／本機執行的交易所資料 Fetcher 與聚合
 ├── flask_app.py            # Flask 頁面、資料 API 與 AI 聊天 API
 ├── rate_database.py        # SQLite 初始化、資料更新與查詢
+├── funding_prediction/     # Binance 資金費率預測資料收集與資料庫
+│   ├── binance_client.py   # Binance 公開市場資料 API
+│   ├── ingest.py           # 市值快照交集、歷史回補、增量更新、完整性檢查
+│   ├── database.py         # SQLite / PostgreSQL 資料表
+│   ├── training_data.py    # 歷史與即時 37 項特徵
+│   ├── model_training.py   # 時間序列驗證與模型訓練
+│   ├── predictor.py        # 最新預測與結算結果更新
+│   ├── migrate_sqlite.py   # 複製本機 SQLite 資料到 DATABASE_URL
+│   ├── market_cap_snapshot.py # 使用者提供的市值排名與穩定幣排除清單
+│   └── artifacts/          # Dashboard 使用的版本化模型
+├── templates/
+│   ├── index.html          # 跨交易所費率監控與 AI 聊天介面
+│   └── predictions.html    # Binance Funding Rate 預測 Dashboard
 ├── ai_agent.py             # Gemini Agent、工具定義與 Agent Loop
 ├── rag_store.py            # Markdown chunking、Embedding、ChromaDB 搜尋
 ├── requirements.txt
-├── templates/
-│   └── index.html          # 費率查詢網站與 AI 聊天介面
 └── knowledge_base/
     ├── 01_funding_rate_arbitrage.md
     ├── 02_perpetual_funding_rate_mechanics.md
@@ -187,7 +203,7 @@ Start Command：
 gunicorn --timeout 90 --bind 0.0.0.0:$PORT flask_app:app
 ```
 
-在 Render Environment 設定 `GEMINI_API_KEY` 和 `API_SECRET`。如果 `flask-phone` 是 repository 的子目錄，將 Render Root Directory 設為 `flask-phone`。
+在 Render Environment 設定 `GEMINI_API_KEY`、`API_SECRET` 和預測模組使用的持久化 PostgreSQL `DATABASE_URL`。Render Web Service 與 Termux 上的 `funding_prediction.ingest sync` 必須指向同一個資料庫。既有 SQLite 歷史資料可按 [`funding_prediction/README.md`](funding_prediction/README.md) 的遷移步驟複製；模型 bundle 已隨程式放在 `funding_prediction/artifacts/`。如果 `flask-phone` 是 repository 的子目錄，將 Render Root Directory 設為 `flask-phone`。
 
 ### Render 資料持久化注意事項
 
@@ -200,6 +216,12 @@ Render 免費 Web Service 使用暫存檔案系統，SQLite 與 ChromaDB 本機�
 - 手機端上傳使用 `X-Api-Key` 驗證。請確保手機端與 Render 環境變數設定一致。
 - Gemini API Key 僅由 Flask Backend 使用，前端不會直接呼叫 Gemini API。
 
+## 限制
+
+- 本專案是資金費率資訊與知識檢索助理，不會自動交易或下單。
+- 費率會隨時間改變；查詢結果以最近一次手機端成功上傳的資料為準。
+- 費率價差不等於套利淨利。完整淨利仍需納入結算時點、部位名目價值、交易費、滑價、資金費變動及交易所規則。
+- Gemini 免費額度、模型可用性與速率限制依 Google AI Studio 專案及當前政策為準。
 
 ## Disclaimer
 
