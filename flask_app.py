@@ -70,23 +70,28 @@ def _funding_model_info():
     return bundle, f"{bundle['selected_model']}:{bundle['selected_strategy']}"
 
 
-@app.route('/api/funding/predict', methods=['POST'])
-def api_funding_predict():
-    """Generate predictions on the server's pinned sklearn version."""
-    if request.headers.get('X-Api-Key', '') != API_SECRET:
-        return jsonify({'error': 'unauthorized'}), 401
+_predict_lock = threading.Lock()
+
+def _predict_in_background():
+    started = time.monotonic()
     try:
         from funding_prediction.predictor import generate_predictions
-
         result = generate_predictions()
-        _schedule_funding_cache_refresh()
-        return jsonify(result)
+        logger.info('預測完成，耗時 %.1f 秒：%s', time.monotonic() - started, result)
     except Exception:
-        # Sync may already have written new settlements/snapshots to Neon before
-        # prediction generation failed; refresh the display cache independently.
-        _schedule_funding_cache_refresh()
-        logger.exception('Funding Rate 預測產生失敗')
-        return jsonify({'error': 'prediction failed'}), 500
+        logger.exception('預測失敗，耗時 %.1f 秒', time.monotonic() - started)
+    finally:
+        _predict_lock.release()
+        _refresh_funding_cache_in_background(wait=True)
+
+@app.route('/api/funding/predict', methods=['POST'])
+def api_funding_predict():
+    if not _authorized():
+        return jsonify({'error': 'unauthorized'}), 401
+    if not _predict_lock.acquire(blocking=False):
+        return jsonify({'status': 'already running'}), 409
+    threading.Thread(target=_predict_in_background, daemon=True).start()
+    return jsonify({'status': 'accepted'}), 202
 
 
 def _build_funding_cache_snapshot():
@@ -251,16 +256,20 @@ def _build_funding_cache_snapshot():
 
 
 _funding_cache_refresh_lock = threading.Lock()
+_funding_cache_refresh_state = {'status': 'starting', 'error_type': None}
 
 
-def _refresh_funding_cache_in_background():
-    if not _funding_cache_refresh_lock.acquire(blocking=False):
+def _refresh_funding_cache_in_background(wait=False):
+    if not _funding_cache_refresh_lock.acquire(blocking=wait):
         return
+    _funding_cache_refresh_state.update(status='refreshing', error_type=None)
     try:
         snapshot = _build_funding_cache_snapshot()
         count = replace_cache(snapshot)
+        _funding_cache_refresh_state.update(status='ready', error_type=None)
         logger.info('Funding 頁面本地快取已更新：%s 個資料集', count)
-    except Exception:
+    except Exception as exc:
+        _funding_cache_refresh_state.update(status='failed', error_type=type(exc).__name__)
         logger.exception('Funding 頁面快取更新失敗；保留上次快取')
     finally:
         _funding_cache_refresh_lock.release()
@@ -287,11 +296,29 @@ def _get_funding_cache(key: str):
     return payload
 
 
+def _cache_not_ready_response():
+    state = dict(_funding_cache_refresh_state)
+    error_type = state.get('error_type')
+    message = (
+        f"Funding 快取建立失敗（{error_type}），請查看 Render Logs。"
+        if error_type else 'Funding 快取正在背景載入，請稍後重試。'
+    )
+    return jsonify({'error': message, 'cache_ready': False, **state}), 503
+
+
+@app.route('/api/funding/cache-status')
+def api_funding_cache_status():
+    """Expose non-sensitive cache diagnostics for a cold-start cache miss."""
+    updated_at = cache_updated_at()
+    state = dict(_funding_cache_refresh_state)
+    return jsonify({**state, 'cache_updated_at': updated_at})
+
+
 @app.route('/api/funding/overview')
 def api_funding_overview():
     payload = _get_funding_cache('overview')
     return (jsonify(payload), 200) if payload is not None else (
-        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+        _cache_not_ready_response()
     )
 
 
@@ -299,7 +326,7 @@ def api_funding_overview():
 def api_funding_predictions():
     payload = _get_funding_cache('predictions')
     return (jsonify(payload), 200) if payload is not None else (
-        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+        _cache_not_ready_response()
     )
 
 
@@ -307,7 +334,7 @@ def api_funding_predictions():
 def api_funding_evaluations():
     payload = _get_funding_cache('evaluations')
     return (jsonify(payload), 200) if payload is not None else (
-        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+        _cache_not_ready_response()
     )
 
 
@@ -316,7 +343,7 @@ def api_funding_history():
     symbol = request.args.get('symbol', 'BTCUSDT').strip().upper()
     payload = _get_funding_cache(f'history:{symbol}')
     return (jsonify(payload), 200) if payload is not None else (
-        jsonify({'error': 'Funding 快取正在背景載入，請稍後重試。', 'cache_ready': False}), 503
+        _cache_not_ready_response()
     )
 
 
