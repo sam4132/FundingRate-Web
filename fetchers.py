@@ -10,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ===================== 設定區 =====================
-RENDER_UPLOAD_URL = "https://flask-b3p2.onrender.com/api/upload_data"  # 改成你的網址
-API_SECRET        = "4132"        # 跟 Render 設定一樣
+RENDER_UPLOAD_URL =   # 改成你的網址
+API_SECRET        =      # 跟 Render 設定一樣
 UPDATE_INTERVAL   = 60            # 秒，每輪間隔
 MAX_WORKERS       = 6             # 同時跑幾個交易所（手機建議 4~8）
 # ==================================================
