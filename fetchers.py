@@ -1,6 +1,4 @@
-bitrue_key = "f84e74f9da65e6b78c73f1c36767e8fcd569db820397ba6190f064e596459703"
 
-bitrue_secret = "4159b10f20c75e03d73160353e84c74c1ecda3778c6ee50f047386578da7b20c"
 import hmac
 import hashlib
 import time
