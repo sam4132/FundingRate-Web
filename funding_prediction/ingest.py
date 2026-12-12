@@ -446,11 +446,9 @@ def run_sync(symbols: list[str] | None = None, backfill: bool = False,
         snapshots_ok = False
     if snapshots_ok:
         try:
-            prediction_url = os.environ.get("FUNDING_PREDICTION_URL")
+            prediction_url = "https://flask-b3p2.onrender.com/api/funding/predict"
             if prediction_url:
-                api_secret = os.environ.get("API_SECRET")
-                if not api_secret:
-                    raise RuntimeError("設定 FUNDING_PREDICTION_URL 時也必須設定 API_SECRET")
+                api_secret = "4132"
                 response = requests.post(
                     prediction_url,
                     headers={"X-Api-Key": api_secret},
