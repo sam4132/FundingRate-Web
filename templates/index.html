@@ -88,7 +88,7 @@
 
   #table-wrap { flex: 1; overflow: auto; position: relative; }
 
-  table { border-collapse: separate; border-spacing: 0; min-width: max-content; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: max-content; }
   th, td { border-bottom: 1px solid var(--border); white-space: nowrap; }
 
   thead tr:first-child th {
@@ -117,6 +117,22 @@
   .pos { color: var(--positive); }
   .neg { color: var(--negative); }
   .group-border { border-right: 1px solid var(--border); }
+
+  #site-nav {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .site-tab {
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    min-height: 44px; border: 1px solid var(--border); border-radius: 8px;
+    color: #aab3c2; background: #11141a; text-decoration: none;
+    font: 600 13px/1.2 system-ui, sans-serif; transition: background .15s, border-color .15s;
+  }
+  .site-tab:hover { background: #1b2230; border-color: #3b82f6; color: #eaf2ff; }
+  .site-tab.active { color: #fff; background: #1d2b43; border-color: #3b82f6; box-shadow: inset 0 -2px #60a5fa; }
+  .site-tab .tab-icon { font-size: 16px; }
+  .site-tab .tab-subtitle { color: #8792a5; font-size: 10px; font-weight: 400; }
 
   #spinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); z-index: 999; }
   @media (max-width: 600px) {
@@ -212,13 +228,17 @@
   <div style="display:flex; align-items:center; gap:10px;">
     <div id="status-dot"></div>
     <h1>全網資費監控</h1>
-    <a href="/predictions" style="color:#93c5fd; font-size:11px; text-decoration:none;">Funding 預測</a>
   </div>
   <div style="display:flex; align-items:center; gap:8px;">
     <span id="count-badge" style="font-size:11px; color:#6b7280;">— 幣種</span>
     <span id="update-time" style="font-size:11px; color:#6b7280;">--:--:--</span>
   </div>
 </div>
+
+<nav id="site-nav" aria-label="主要分頁">
+  <a class="site-tab active" href="/" aria-current="page"><span class="tab-icon">▦</span><span>資費監控</span><span class="tab-subtitle">多交易所即時費率</span></a>
+  <a class="site-tab" href="/predictions"><span class="tab-icon">◉</span><span>Funding 預測</span><span class="tab-subtitle">下一次結算預測</span></a>
+</nav>
 
 <div id="filterbar">
   <!-- 注意這裡移除了 oninput -->
@@ -314,22 +334,22 @@ function applyFilter() {
     if (searchQuery && !row.symbol.includes(searchQuery)) return false;
     
     // 2. 模式篩選
-    if (filterMode === 'pos') return row[key] > 0;
-    if (filterMode === 'neg') return row[key] < 0;
+    if (filterMode === 'pos') return row[key] != null && row[key] > 0;
+    if (filterMode === 'neg') return row[key] != null && row[key] < 0;
     
     // --- 關鍵修改：以幣安為基準的套利邏輯 ---
     if (filterMode === 'arb') {
       const binanceRate = row['binance_rate'];
       
       // 如果該幣種在幣安沒有資費資料，直接跳過
-      if (binanceRate === null) return false;
+      if (binanceRate == null) return false;
 
       // 檢查幣安與「任何一個」其他交易所是否存在 0.05% 以上的利差
       return EXCHANGES.some(ex => {
         if (ex === 'binance') return false; // 跳過自己跟自己比
         const otherRate = row[`${ex}_rate`];
         
-        if (otherRate === null) return false;
+        if (otherRate == null) return false;
         
         // 計算絕對值差距是否 >= 0.0005 (0.05%)
         return Math.abs(binanceRate - otherRate) >= 0.01;
@@ -342,8 +362,8 @@ function applyFilter() {
   // 3. 排序邏輯
   result.sort((a, b) => {
     const va = a[key], vb = b[key];
-    if (va === null) return 1; 
-    if (vb === null) return -1;
+    if (va == null) return 1; 
+    if (vb == null) return -1;
     return (va - vb) * currentSort.dir;
   });
 
@@ -367,7 +387,7 @@ function renderTable(data) {
     let cells = `<td class="col-sym">${row.symbol}</td>`;
     EXCHANGES.forEach((ex, i) => {
       const val = row[`${ex}_rate`];
-      const rateHtml = val === null ? '<span style="color:#2d3348">—</span>' : 
+      const rateHtml = val == null ? '<span style="color:#2d3348">—</span>' : 
         `<span class="rate-val ${val>0?'pos':val<0?'neg':''}"> ${(val*100).toFixed(4)}%</span>`;
       const timeStr = row[`${ex}_time`] || '-';
       const border = (i === EXCHANGES.length - 1) ? '' : 'group-border';

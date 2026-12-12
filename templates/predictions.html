@@ -37,15 +37,24 @@
     .legend span { margin-right:14px; }
     .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; }
     #error { color:var(--red); margin:8px 0; }
+    .site-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+    .site-tab { display:flex; align-items:center; justify-content:center; gap:9px; min-height:44px; border:1px solid var(--line); border-radius:8px; color:#aab3c2; background:#11151b; text-decoration:none; font:600 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .site-tab:hover { background:#1b2230; border-color:var(--blue); color:#eaf2ff; }
+    .site-tab.active { color:#fff; background:#1d2b43; border-color:var(--blue); box-shadow:inset 0 -2px #60a5fa; }
+    .tab-icon { font-size:16px; }
+    .tab-subtitle { color:#8792a5; font-size:10px; font-weight:400; }
     @media(max-width:850px) { .cards{grid-template-columns:repeat(2,minmax(0,1fr));} .charts{grid-template-columns:1fr;} }
-    @media(max-width:520px) { main{padding:12px;} header{align-items:flex-start;} h1{font-size:18px;} .cards{gap:8px;} .card{padding:11px;} .card strong{font-size:15px;} .panel{padding:12px;} }
+    @media(max-width:520px) { main{padding:12px;} header{align-items:flex-start;} h1{font-size:18px;} .cards{gap:8px;} .card{padding:11px;} .card strong{font-size:15px;} .panel{padding:12px;} .site-tab{gap:5px; min-height:42px; font-size:12px;} .tab-subtitle{display:none;} }
   </style>
 </head>
 <body>
+<nav class="site-nav" aria-label="主要分頁">
+  <a class="site-tab" href="/"><span class="tab-icon">▦</span><span>資費監控</span><span class="tab-subtitle">多交易所即時費率</span></a>
+  <a class="site-tab active" href="/predictions" aria-current="page"><span class="tab-icon">◉</span><span>Funding 預測</span><span class="tab-subtitle">下一次結算預測</span></a>
+</nav>
 <main>
   <header>
     <div><h1>Funding Rate 預測</h1><div class="subtle">Binance USDⓈ-M｜預測下一次實際結算資費</div></div>
-    <a href="/">返回全網監控</a>
   </header>
   <div id="error" role="status"></div>
   <section class="cards" aria-label="市場總覽">
