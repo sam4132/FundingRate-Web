@@ -229,6 +229,7 @@ def _build_funding_cache_snapshot():
         if len(entries) < 60:
             entries.append({'time': int(row.funding_time), 'rate': float(row.funding_rate)})
     predicted_by_symbol = {}
+    settled_details_by_symbol = {}
     for row in history_prediction_rows:
         by_target = predicted_by_symbol.setdefault(row.symbol, {})
         by_target.setdefault(int(row.target_funding_time), {
@@ -236,6 +237,18 @@ def _build_funding_cache_snapshot():
             'predicted': float(row.predicted_funding_rate),
             'actual': float(row.actual_funding_rate) if row.actual_funding_rate is not None else None,
         })
+        if row.actual_funding_rate is not None:
+            details = settled_details_by_symbol.setdefault(row.symbol, [])
+            if len(details) < 60:
+                predicted_val = float(row.predicted_funding_rate)
+                actual_val = float(row.actual_funding_rate)
+                details.append({
+                    'target_time': int(row.target_funding_time),
+                    'prediction_time': int(row.prediction_time),
+                    'predicted': predicted_val,
+                    'actual': actual_val,
+                    'diff': predicted_val - actual_val,
+                })
     payloads = {
         'overview': overview,
         'predictions': {'predictions': predictions, 'count': len(predictions)},
@@ -249,6 +262,7 @@ def _build_funding_cache_snapshot():
             'symbol': symbol,
             'actual_funding': list(reversed(actual_by_symbol.get(symbol, []))),
             'predicted_vs_actual': comparison_rows,
+            'settled_details': settled_details_by_symbol.get(symbol, []),
         }
     return payloads
 

@@ -79,6 +79,11 @@
       <div class="chart-box"><div class="subtle">預測值與結算實際值（已結算事件）</div><canvas id="compare-chart"></canvas></div>
     </div>
     <div class="legend"><span><i class="dot" style="background:#58a6ff"></i>實際資費</span><span><i class="dot" style="background:#d2a8ff"></i>預測資費</span></div>
+    <h3 style="margin:16px 0 10px; font-size:14px; color:var(--muted);">近期已結算：各時點預測 vs 實際誤差明細</h3>
+    <div class="table-wrap" style="max-height:360px;"><table>
+      <thead><tr><th>結算時間</th><th>預測時間</th><th>距離結算</th><th>模型預測資費</th><th>實際結算資費</th><th>誤差 (預測 - 實際)</th><th>絕對誤差</th></tr></thead>
+      <tbody id="settled-detail-rows"><tr><td colspan="7" class="empty">載入中…</td></tr></tbody>
+    </table></div>
   </section>
 
   <section class="panel">
@@ -141,11 +146,27 @@ async function loadPredictions() {
   if(chartSymbols.includes(old))selector.value=old;
   if(selector.value)await loadHistory(selector.value);
 }
+const fmtDiffRate = value => {
+  if (value == null) return '—';
+  const num = Number(value) * 100;
+  return `${num > 0 ? '+' : ''}${num.toFixed(6)}%`;
+};
+const fmtLeadHours = (targetMs, predMs) => {
+  if (targetMs == null || predMs == null) return '—';
+  const hours = (Number(targetMs) - Number(predMs)) / 3600000;
+  return `${hours.toFixed(1)} 小時前`;
+};
 async function loadHistory(symbol) {
   const r=await fetch(`/api/funding/history?symbol=${encodeURIComponent(symbol)}`);const data=await r.json();if(!r.ok)throw new Error(data.error||'歷史資料載入失敗');
   const actual=data.actual_funding||[], compare=(data.predicted_vs_actual||[]).filter(item=>item.actual!=null);
   drawChart(document.getElementById('funding-chart'),[{color:'#58a6ff',values:actual.map(item=>item.rate)}],actual.map(item=>fmtTime(item.time)));
   drawChart(document.getElementById('compare-chart'),[{color:'#d2a8ff',values:compare.map(item=>item.predicted)},{color:'#58a6ff',values:compare.map(item=>item.actual)}],compare.map(item=>fmtTime(item.time)));
+  const details=data.settled_details||[];
+  document.getElementById('settled-detail-rows').innerHTML=details.length?details.map(item=>{
+    const diff=item.diff!=null?Number(item.diff):(Number(item.predicted)-Number(item.actual));
+    const bps=(Math.abs(diff)*10000).toFixed(3);
+    return `<tr><td>${fmtTime(item.target_time)}</td><td>${fmtTime(item.prediction_time)}</td><td class="subtle">${fmtLeadHours(item.target_time,item.prediction_time)}</td><td class="${Number(item.predicted)>=0?'pos':'neg'}">${fmtRate(item.predicted)}</td><td class="${Number(item.actual)>=0?'pos':'neg'}">${fmtRate(item.actual)}</td><td class="${diff>=0?'pos':'neg'}">${fmtDiffRate(diff)}</td><td>${bps} bps</td></tr>`;
+  }).join(''):'<tr><td colspan="7" class="empty">尚無已結算的預測對帳明細（需等待結算後執行 sync 對帳）。</td></tr>';
 }
 async function refresh() {
   try { document.getElementById('error').textContent=''; await Promise.all([loadOverview(),loadPredictions()]); }
