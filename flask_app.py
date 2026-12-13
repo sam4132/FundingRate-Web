@@ -323,9 +323,31 @@ def api_funding_overview():
 @app.route('/api/funding/predictions')
 def api_funding_predictions():
     payload = _get_funding_cache('predictions')
-    return (jsonify(payload), 200) if payload is not None else (
-        _cache_not_ready_response()
-    )
+    if payload is None:
+        return _cache_not_ready_response()
+
+    # The existing phone worker uploads Binance's current rate more frequently
+    # than the ML sync. Read that live snapshot SQLite on every dashboard request
+    # so this display field does not wait for a Neon sync/prediction refresh.
+    try:
+        rate_snapshot = get_snapshot()
+        live_rates = {}
+        for item in rate_snapshot.get('data', []):
+            symbol = str(item.get('symbol', '')).strip().upper()
+            if symbol and not symbol.endswith('USDT'):
+                symbol += 'USDT'
+            value = item.get('binance_rate')
+            if symbol and value is not None:
+                live_rates[symbol] = float(value)
+        for row in payload.get('predictions', []):
+            current_rate = live_rates.get(row['symbol'])
+            if current_rate is not None:
+                row['current_funding_rate'] = current_rate
+        payload['live_funding_updated_at'] = rate_snapshot.get('updated_at')
+    except Exception:
+        # A rate snapshot read failure should not hide already cached predictions.
+        logger.exception('讀取 worker 資費 SQLite 失敗；使用預測快取中的資費值')
+    return jsonify(payload)
 
 
 @app.route('/api/funding/evaluations')
