@@ -27,6 +27,7 @@ from .training_data import FEATURE_COLUMNS, build_latest_feature_rows
 logger = logging.getLogger("funding_prediction.predictor")
 HOUR_MS = 60 * 60 * 1000
 MAX_INPUT_AGE_MS = 2 * HOUR_MS
+RECONCILE_TOLERANCE_MS = 60_000
 
 
 def default_model_path() -> Path:
@@ -59,17 +60,42 @@ def reconcile_actualized_predictions() -> int:
     """Attach settlement outcomes once the exchange publishes actual rates."""
     initialize_database()
     with make_session() as session, session.begin():
-        matched = session.execute(
-            select(Prediction, FundingHistory.funding_rate)
-            .join(FundingHistory, and_(
-                FundingHistory.symbol == Prediction.symbol,
-                FundingHistory.funding_time == Prediction.target_funding_time,
-            ))
-            .where(Prediction.actual_funding_rate.is_(None))
+        pending = session.scalars(
+            select(Prediction).where(Prediction.actual_funding_rate.is_(None))
         ).all()
-        for prediction, actual_rate in matched:
-            prediction.actual_funding_rate = float(actual_rate)
-    return len(matched)
+        if not pending:
+            return 0
+        min_time = min(row.target_funding_time for row in pending) - RECONCILE_TOLERANCE_MS
+        max_time = max(row.target_funding_time for row in pending) + RECONCILE_TOLERANCE_MS
+        symbols = {row.symbol for row in pending}
+        history_rows = session.execute(
+            select(
+                FundingHistory.symbol,
+                FundingHistory.funding_time,
+                FundingHistory.funding_rate,
+            ).where(
+                FundingHistory.symbol.in_(symbols),
+                FundingHistory.funding_time >= min_time,
+                FundingHistory.funding_time <= max_time,
+            )
+        ).all()
+        by_symbol: dict[str, list[tuple[int, float]]] = {}
+        for symbol, funding_time, funding_rate in history_rows:
+            by_symbol.setdefault(symbol, []).append((int(funding_time), float(funding_rate)))
+
+        updated = 0
+        for prediction in pending:
+            candidates = by_symbol.get(prediction.symbol)
+            if not candidates:
+                continue
+            best_time, best_rate = min(
+                candidates,
+                key=lambda item: abs(item[0] - prediction.target_funding_time),
+            )
+            if abs(best_time - prediction.target_funding_time) <= RECONCILE_TOLERANCE_MS:
+                prediction.actual_funding_rate = best_rate
+                updated += 1
+    return updated
 
 
 def _latest_snapshots() -> dict[str, FundingSnapshot]:
